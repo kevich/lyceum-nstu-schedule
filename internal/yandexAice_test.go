@@ -80,6 +80,13 @@ func TestHandler(t *testing.T) {
 			mockTime:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC), // Thursday
 		},
 		{
+			name:          "request the intent did not match is read from the tokens",
+			inputJsonFile: "../test/data/requests/request_10_3_friday_no_intent.json",
+			expectedClass: "10-3",
+			expectedDate:  "11.12.2026",                                   // Friday after Thursday Dec 10, 2026
+			mockTime:      time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC), // Thursday 23:00 in Novosibirsk
+		},
+		{
 			name:          "day_of_week naming today returns today",
 			inputJsonFile: "../test/data/requests/request_6a_klass_monday.json",
 			expectedClass: "6а",
@@ -247,6 +254,47 @@ func TestExtractClassNameNumericParallel(t *testing.T) {
 			assert.Equal(t, tt.expected, h.extractClassName(slots, nil))
 		})
 	}
+}
+
+func TestClassNameFromTokens(t *testing.T) {
+	dateEntity := func(start, end int) domain.Entity {
+		return domain.Entity{Type: domain.EntityYandexDateTime, Tokens: domain.EntityTokens{Start: start, End: end}}
+	}
+	tests := []struct {
+		name     string
+		tokens   []string
+		entities []domain.Entity
+		expected string
+	}{
+		{"numbered parallel", []string{"10", "3", "на", "пятницу"}, nil, "10-3"},
+		{"letter after a lead-in", []string{"скажи", "расписание", "8", "а", "на", "субботу"}, nil, "8а"},
+		{"spoken words", []string{"десятый", "три", "на", "завтра"}, nil, "10-3"},
+		{"upper-case letter", []string{"6", "Г"}, nil, "6г"},
+		{"date tokens are skipped", []string{"на", "6", "декабря", "6", "г"}, []domain.Entity{dateEntity(1, 3)}, "6г"},
+		{"number before a date is not a class", []string{"6", "декабря"}, []domain.Entity{dateEntity(0, 2)}, ""},
+		{"number out of range", []string{"15", "а"}, nil, ""},
+		{"number followed by a word", []string{"8", "класс"}, nil, ""},
+		{"no number", []string{"привет", "как", "дела"}, nil, ""},
+		{"number is the last token", []string{"на", "8"}, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, classNameFromTokens(tt.tokens, tt.entities))
+		})
+	}
+}
+
+func TestDateFromNLU(t *testing.T) {
+	h := NewAliceHandler(nil)
+	h.TimeNowFunc = func() time.Time { return time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC) } // Thursday
+	tomorrow := domain.Entity{
+		Type:   domain.EntityYandexDateTime,
+		Tokens: domain.EntityTokens{Start: 2, End: 3},
+		Value:  map[string]interface{}{"day": float64(1), "day_is_relative": true},
+	}
+	assert.Equal(t, "11.12.2026", h.dateFromNLU("UTC", []string{"10", "3", "завтра"}, []domain.Entity{tomorrow}))
+	assert.Equal(t, "14.12.2026", h.dateFromNLU("UTC", []string{"10", "3", "на", "Понедельник"}, nil))
+	assert.Equal(t, "", h.dateFromNLU("UTC", []string{"10", "3"}, nil))
 }
 
 func TestResolveDate(t *testing.T) {

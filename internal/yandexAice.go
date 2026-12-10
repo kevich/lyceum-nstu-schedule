@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	_ "time/tzdata" // the cloud runtime may have no zoneinfo; user time zones must still resolve
+	_ "time/tzdata"
+	"unicode"
+	"unicode/utf8" // the cloud runtime may have no zoneinfo; user time zones must still resolve
 )
 
 // ScheduleFetcher returns the Alice reply with the schedule of a class for a date ("02.01.2006").
@@ -101,12 +103,20 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 	}
 
 	logger := LoggerFromContext(ctx)
-	slots := event.Request.NLU.Intents.ClassAndDate.Slots
-	className, date := h.extractClassName(slots, event.Request.NLU.Entities), ""
+	nlu := event.Request.NLU
+	slots := nlu.Intents.ClassAndDate.Slots
+	className, date := h.extractClassName(slots, nlu.Entities), ""
+	if className == "" {
+		// The intent grammar misses some phrasings ("десять три на пятницу"), so read the tokens.
+		className = classNameFromTokens(nlu.Tokens, nlu.Entities)
+	}
 	if className != "" {
 		date = h.resolveDate(event.Meta.Timezone, slots.Date)
 		if date == "" {
 			date = h.resolveDayOfWeek(event.Meta.Timezone, slots.DayOfWeek)
+		}
+		if date == "" {
+			date = h.dateFromNLU(event.Meta.Timezone, nlu.Tokens, nlu.Entities)
 		}
 	}
 	if className != "" && date != "" && h.Fetcher != nil {
@@ -146,16 +156,80 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate, entities
 	if !ok {
 		return ""
 	}
-	classChar = strings.ToLower(strings.TrimSpace(classChar))
-	if digit, ok := spokenParallelDigits[classChar]; ok {
-		// The string slot keeps the spoken word: "десять три" gives "три".
-		classChar = digit
-	}
+	return formatClassName(classNum, classChar)
+}
+
+// formatClassName joins a class number and its letter or numbered parallel: "8а", "10-3".
+func formatClassName(classNum float64, classChar string) string {
+	classChar = classParallel(classChar)
 	if isParallelDigit(classChar) {
 		// Senior classes use numbered parallels: "10-1" ... "10-9".
 		return fmt.Sprintf("%d-%s", int(classNum), classChar)
 	}
 	return fmt.Sprintf("%d%s", int(classNum), classChar)
+}
+
+// classParallel normalises a class letter, turning a spoken parallel ("три") into its digit.
+func classParallel(classChar string) string {
+	classChar = strings.ToLower(strings.TrimSpace(classChar))
+	if digit, ok := spokenParallelDigits[classChar]; ok {
+		// The string slot keeps the spoken word: "десять три" gives "три".
+		return digit
+	}
+	return classChar
+}
+
+// classNameFromTokens finds a class in the request tokens when the intent did not match:
+// a class number (1-11) followed by a letter ("8 а") or a numbered parallel ("10 3").
+// Tokens that are part of a date ("6 декабря") are skipped.
+func classNameFromTokens(tokens []string, entities []domain.Entity) string {
+	for i := 0; i+1 < len(tokens); i++ {
+		if inDateEntity(entities, i) || inDateEntity(entities, i+1) {
+			continue
+		}
+		classNum, ok := classNumber(tokens[i])
+		if !ok || classNum < 1 || classNum > 11 {
+			continue
+		}
+		classChar := classParallel(tokens[i+1])
+		if isParallelDigit(classChar) || isCyrillicLetter(classChar) {
+			return formatClassName(classNum, classChar)
+		}
+	}
+	return ""
+}
+
+func inDateEntity(entities []domain.Entity, token int) bool {
+	for _, entity := range entities {
+		if entity.Type == domain.EntityYandexDateTime && entity.Tokens.Start <= token && token < entity.Tokens.End {
+			return true
+		}
+	}
+	return false
+}
+
+func isCyrillicLetter(s string) bool {
+	r, size := utf8.DecodeRuneInString(s)
+	return size > 0 && size == len(s) && unicode.Is(unicode.Cyrillic, r) && unicode.IsLetter(r)
+}
+
+// dateFromNLU finds the date when the intent did not match: a YANDEX.DATETIME entity
+// ("завтра", "6 декабря") or a weekday token ("пятницу").
+func (h *AliceHandler) dateFromNLU(timezone string, tokens []string, entities []domain.Entity) string {
+	for _, entity := range entities {
+		if entity.Type != domain.EntityYandexDateTime {
+			continue
+		}
+		if date := h.resolveDate(timezone, domain.Slot{Value: entity.Value}); date != "" {
+			return date
+		}
+	}
+	for _, token := range tokens {
+		if date := h.resolveDayOfWeek(timezone, domain.Slot{Value: token}); date != "" {
+			return date
+		}
+	}
+	return ""
 }
 
 // classNumber reads the class_number slot: a YANDEX.NUMBER gives a number, while the

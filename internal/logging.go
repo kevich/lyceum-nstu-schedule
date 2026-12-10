@@ -45,6 +45,8 @@ func requestAttrs(event domain.Event) slog.Attr {
 		slog.Any("entities", event.Request.NLU.Entities),
 		slog.Any("slots", event.Request.NLU.Intents.ClassAndDate.Slots),
 		slog.String("timezone", event.Meta.Timezone),
+		// Tells the developer console (which runs the draft grammar) from real devices.
+		slog.String("client_id", event.Meta.ClientID),
 	)
 }
 

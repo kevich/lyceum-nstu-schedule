@@ -18,7 +18,12 @@ Prerequisites: Go 1.23+
 Requests the skill could not answer are logged as JSON lines to stdout, which Yandex Cloud Functions
 sends to Cloud Logging (the `level` and `msg` fields become the entry's level and message, the rest its JSON payload).
 Each entry carries a `request` group with the session id, message id, command, original utterance,
-NLU tokens, entities and `class_and_date` slots, so the request can be turned into a test fixture.
+NLU tokens, entities, `class_and_date` slots, time zone and `client_id`, so the request can be turned into a test fixture.
+The developer console's test chat runs the draft intent grammar while real devices run the published one; it sends
+`client_id` `ru.yandex.searchplugin/7.16 (none none; android 4.4.2)` and time zone `UTC`.
+
+When the intent does not match, the class and day are looked for in the NLU tokens
+(a class number followed by a letter or parallel, a date entity or a weekday).
 
 | Level | `msg` | When |
 |-------|-------|------|

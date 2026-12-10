@@ -75,11 +75,14 @@ func TestHandlerLogsUnrecognizedRequest(t *testing.T) {
 	request := entries[0]["request"].(map[string]any)
 	assert.Equal(t, "привет как дела", request["utterance"])
 	assert.Equal(t, []any{"привет", "как", "дела"}, request["tokens"])
+	assert.Equal(t, event.Meta.ClientID, request["client_id"])
+	assert.NotEmpty(t, request["client_id"])
 }
 
 func TestHandlerLogsUnrecognizedDate(t *testing.T) {
 	event := readEvent(t, "../test/data/requests/request_6a_klass_monday.json")
 	event.Request.NLU.Intents.ClassAndDate.Slots.DayOfWeek.Value = "послезавтрашний"
+	event.Request.NLU.Tokens[3] = "послезавтрашний" // the token fallback must not find a weekday either
 	handler, buf := handlerWithLog(func(ctx context.Context, class string, date string) (string, error) {
 		t.Fatal("fetcher must not be called without a date")
 		return "", nil
