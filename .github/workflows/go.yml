@@ -44,3 +44,40 @@ jobs:
         env:
           COVERALLS_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
         run: goveralls -coverprofile=covprofile -service=github
+
+  deploy:
+    # Ships a new Yandex Cloud Function version only after build, vet and tests pass on main.
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-yandex-function
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Yandex Cloud Functions
+        uses: yc-actions/yc-sls-function@5f7ff0d851fec238455ba9a46bfe2dc8843d9e48 # v5.2.0
+        with:
+          yc-sa-json-credentials: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          function-name: ${{ vars.YC_FUNCTION_NAME }}
+          runtime: golang123
+          entrypoint: lyceum-nstu-schedule.Handler
+          memory: ${{ vars.YC_FUNCTION_MEMORY || '128Mb' }}
+          execution-timeout: ${{ vars.YC_FUNCTION_TIMEOUT || '5' }}
+          include: .
+          exclude: |
+            **/*_test.go
+            test/**
+            .git/**
+            .github/**
+            .devcontainer/**
+            .cursor/**
+            .claude/**
+            .idea/**
+            Taskfile.yaml
+            README.md
+            .gitignore
