@@ -108,11 +108,27 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
 		return ""
 	}
 	classChar = strings.ToLower(strings.TrimSpace(classChar))
+	if digit, ok := spokenParallelDigits[classChar]; ok {
+		// The string slot keeps the spoken word: "десять три" gives "три".
+		classChar = digit
+	}
 	if isParallelDigit(classChar) {
 		// Senior classes use numbered parallels: "10-1" ... "10-9".
 		return fmt.Sprintf("%d-%s", int(classNum), classChar)
 	}
 	return fmt.Sprintf("%d%s", int(classNum), classChar)
+}
+
+var spokenParallelDigits = map[string]string{
+	"один": "1", "одна": "1", "первый": "1",
+	"два": "2", "две": "2", "второй": "2",
+	"три": "3", "третий": "3",
+	"четыре": "4", "четвертый": "4", "четвёртый": "4",
+	"пять": "5", "пятый": "5",
+	"шесть": "6", "шестой": "6",
+	"семь": "7", "седьмой": "7",
+	"восемь": "8", "восьмой": "8",
+	"девять": "9", "девятый": "9",
 }
 
 func isParallelDigit(s string) bool {
