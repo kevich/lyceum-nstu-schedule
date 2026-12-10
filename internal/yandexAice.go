@@ -107,7 +107,16 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%d%s", int(classNum), strings.ToLower(strings.TrimSpace(classChar)))
+	classChar = strings.ToLower(strings.TrimSpace(classChar))
+	if isParallelDigit(classChar) {
+		// Senior classes use numbered parallels: "10-1" ... "10-9".
+		return fmt.Sprintf("%d-%s", int(classNum), classChar)
+	}
+	return fmt.Sprintf("%d%s", int(classNum), classChar)
+}
+
+func isParallelDigit(s string) bool {
+	return len(s) == 1 && s[0] >= '1' && s[0] <= '9'
 }
 
 var russianWeekdays = map[string]time.Weekday{

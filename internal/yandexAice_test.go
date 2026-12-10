@@ -144,6 +144,29 @@ func TestExtractClassNameNormalisesLetter(t *testing.T) {
 	assert.Equal(t, "6а", h.extractClassName(slots))
 }
 
+func TestExtractClassNameNumericParallel(t *testing.T) {
+	h := NewAliceHandler(nil)
+	tests := []struct {
+		number   float64
+		parallel string
+		expected string
+	}{
+		{10, "1", "10-1"},
+		{11, " 4 ", "11-4"},
+		{10, "9", "10-9"},
+		{6, "г", "6г"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.expected, func(t *testing.T) {
+			slots := domain.SlotsClassAndDate{
+				ClassNumber:    domain.Slot{Value: tt.number},
+				ClassCharacter: domain.Slot{Value: tt.parallel},
+			}
+			assert.Equal(t, tt.expected, h.extractClassName(slots))
+		})
+	}
+}
+
 func TestResolveDate(t *testing.T) {
 	dateSlot := func(values map[string]interface{}) domain.Slot { return domain.Slot{Value: values} }
 	tests := []struct {
