@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"kevich/lyceum-nstu-schedule/domain"
 	"os"
 	"testing"
@@ -63,6 +64,13 @@ func TestHandler(t *testing.T) {
 			expectedClass: "6а",
 			expectedDate:  "12.01.2026",                                 // next Monday from Wednesday Jan 7, 2026
 			mockTime:      time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), // Wednesday
+		},
+		{
+			name:          "class number as a string slot returns schedule",
+			inputJsonFile: "../test/data/requests/request_10_1_tomorrow_string_number.json",
+			expectedClass: "10-1",
+			expectedDate:  "11.12.2026",
+			mockTime:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
 		},
 		{
 			name:          "day_of_week naming today returns today",
@@ -142,6 +150,32 @@ func TestExtractClassNameNormalisesLetter(t *testing.T) {
 		ClassCharacter: domain.Slot{Value: " А "},
 	}
 	assert.Equal(t, "6а", h.extractClassName(slots))
+}
+
+// The grammar lists class numbers as words, so the slot holds a string such as "10".
+func TestExtractClassNameStringNumber(t *testing.T) {
+	h := NewAliceHandler(nil)
+	tests := []struct {
+		number    interface{}
+		character string
+		expected  string
+	}{
+		{"10", "1", "10-1"},
+		{" 8 ", "а", "8а"},
+		{"11", "три", "11-3"},
+		{"восемь", "а", ""},
+		{"", "а", ""},
+		{nil, "а", ""},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%v %s", tt.number, tt.character), func(t *testing.T) {
+			slots := domain.SlotsClassAndDate{
+				ClassNumber:    domain.Slot{Value: tt.number},
+				ClassCharacter: domain.Slot{Value: tt.character},
+			}
+			assert.Equal(t, tt.expected, h.extractClassName(slots))
+		})
+	}
 }
 
 func TestExtractClassNameNumericParallel(t *testing.T) {

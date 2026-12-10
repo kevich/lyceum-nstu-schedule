@@ -6,6 +6,7 @@ import (
 	"kevich/lyceum-nstu-schedule/domain"
 	"log/slog"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // the cloud runtime may have no zoneinfo; user time zones must still resolve
@@ -133,7 +134,7 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 }
 
 func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
-	classNum, ok := slots.ClassNumber.Value.(float64)
+	classNum, ok := classNumber(slots.ClassNumber.Value)
 	if !ok {
 		return ""
 	}
@@ -151,6 +152,19 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
 		return fmt.Sprintf("%d-%s", int(classNum), classChar)
 	}
 	return fmt.Sprintf("%d%s", int(classNum), classChar)
+}
+
+// classNumber reads the class_number slot: a YANDEX.NUMBER gives a number, while the
+// grammar's own list of numbers ("10" | "десять" ...) gives its %value as a string.
+func classNumber(value interface{}) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case string:
+		number, err := strconv.Atoi(strings.TrimSpace(v))
+		return float64(number), err == nil
+	}
+	return 0, false
 }
 
 var spokenParallelDigits = map[string]string{
