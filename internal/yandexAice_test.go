@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -439,5 +440,32 @@ func TestFormatScheduleResponse(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result)
 		})
+	}
+}
+
+func TestHandlerExitCommandEndsSession(t *testing.T) {
+	for _, command := range []string{"хватит", "стоп"} {
+		t.Run(command, func(t *testing.T) {
+			event := readEvent(t, "../test/data/requests/help.json")
+			event.Request.Command = command
+
+			response, err := NewAliceHandler(nil).Handle(context.Background(), event)
+			require.NoError(t, err)
+			assert.Equal(t, GoodbyeText, response.Response.Text)
+			assert.True(t, response.Response.EndSession)
+		})
+	}
+}
+
+func TestHandlerKeepsSessionOpen(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/help.json")
+	response, err := NewAliceHandler(nil).Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.False(t, response.Response.EndSession)
+}
+
+func TestReplyTextsFitAliceLimit(t *testing.T) {
+	for _, text := range []string{GreetingText, UnrecognizedText, FetchErrorText, GoodbyeText, domain.HelpText} {
+		assert.LessOrEqual(t, utf8.RuneCountInString(text), 1024, text)
 	}
 }

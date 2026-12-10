@@ -26,10 +26,23 @@ func NewAliceHandler(fetcher ScheduleFetcher) *AliceHandler {
 }
 
 const (
-	GreetingText     = "Привет, я могу рассказать расписание инженерного лицея НГТУ. Расписание какого класса и в какой день вас интересует?"
-	UnrecognizedText = "Простите, я не смогла распознать команду. Попробуйте еще раз."
-	FetchErrorText   = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
+	GreetingText = "Привет! Я подскажу расписание уроков Инженерного лицея НГТУ: какие уроки будут у класса, " +
+		"когда они начинаются и заканчиваются, что заменили или отменили.\n" +
+		"Назовите класс и день, например: «седьмой А на завтра», «пятый Б на понедельник» или «девятый В на 2 сентября».\n" +
+		"Чтобы услышать подсказку ещё раз, скажите «помощь»."
+	UnrecognizedText = "Простите, я не поняла. Назовите класс и день, например: «седьмой А на завтра». " +
+		"Чтобы узнать, что я умею, скажите «помощь»."
+	FetchErrorText = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
+	GoodbyeText    = "До свидания! Чтобы снова узнать расписание, попросите Алису запустить навык."
 )
+
+var exitCommands = map[string]bool{
+	"хватит":    true,
+	"стоп":      true,
+	"выход":     true,
+	"выйти":     true,
+	"закончить": true,
+}
 
 var helpCommands = map[string]bool{
 	"помощь":        true,
@@ -40,6 +53,10 @@ var helpCommands = map[string]bool{
 const pastDateTolerance = 2 // months
 
 func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.Response, error) {
+	text, endSession := GoodbyeText, true
+	if !exitCommands[event.Request.Command] {
+		text, endSession = h.replyText(ctx, event), false
+	}
 	return &domain.Response{
 		Version: event.Version,
 		Session: domain.ResponseSession{
@@ -48,8 +65,8 @@ func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.
 			UserID:    event.Session.UserID,
 		},
 		Response: domain.ResponsePayload{
-			Text:       h.replyText(ctx, event),
-			EndSession: false,
+			Text:       text,
+			EndSession: endSession,
 		},
 	}, nil
 }
