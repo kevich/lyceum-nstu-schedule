@@ -3,12 +3,14 @@ package internal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"kevich/lyceum-nstu-schedule/domain"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHandler(t *testing.T) {
@@ -16,132 +18,190 @@ func TestHandler(t *testing.T) {
 		name             string
 		inputJsonFile    string
 		expectedResponse string
-		mockFetcher      ScheduleFetcher
+		expectedClass    string // empty: the fetcher must not be called
+		expectedDate     string
 		mockTime         time.Time
 	}{
 		{
 			name:             "empty first request returns greeting",
 			inputJsonFile:    "../test/data/requests/empty_first_request.json",
 			expectedResponse: GreetingText,
-			mockFetcher:      nil,
 		},
 		{
 			name:             "unrecognized command returns error message",
 			inputJsonFile:    "../test/data/requests/unrecognized_command.json",
-			expectedResponse: "Простите, я не смогла распознать команду. Попробуйте еще раз.",
-			mockFetcher:      nil,
+			expectedResponse: UnrecognizedText,
 		},
 		{
 			name:             "what you can do command returns help message",
 			inputJsonFile:    "../test/data/requests/what_you_can_do.json",
 			expectedResponse: domain.HelpText,
-			mockFetcher:      nil,
 		},
 		{
 			name:             "help command returns help message",
 			inputJsonFile:    "../test/data/requests/help.json",
 			expectedResponse: domain.HelpText,
-			mockFetcher:      nil,
 		},
 		{
 			name:          "class_and_date intent with relative date returns schedule",
 			inputJsonFile: "../test/data/requests/second_request_6a_tomorrow.json",
-			expectedResponse: `7 января будет 5 уроков
-Уроки начинаются в 08:30
-Математика
-Физика
-Русский язык
-История
-Литература
-Уроки закончатся в 13:05
-`,
-			mockFetcher: func(class string, date string) string {
-				assert.Equal(t, "6а", class)
-				assert.Equal(t, "07.01.2026", date) // tomorrow from 06.01.2026
-				return `7 января будет 5 уроков
-Уроки начинаются в 08:30
-Математика
-Физика
-Русский язык
-История
-Литература
-Уроки закончатся в 13:05
-`
-			},
-			mockTime: time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC),
+			expectedClass: "6а",
+			expectedDate:  "07.01.2026", // tomorrow from 06.01.2026
+			mockTime:      time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC),
 		},
 		{
 			name:          "class_and_date intent with absolute date returns schedule",
 			inputJsonFile: "../test/data/requests/request_6g_klass_6_december.json",
-			expectedResponse: `6 декабря будет три урока
-Уроки начинаются в 08:30
-Химия
-Биология
-География
-Уроки закончатся в 11:05
-`,
-			mockFetcher: func(class string, date string) string {
-				assert.Equal(t, "6г", class)
-				assert.Equal(t, "06.12.2026", date) // absolute date December 6th
-				return `6 декабря будет три урока
-Уроки начинаются в 08:30
-Химия
-Биология
-География
-Уроки закончатся в 11:05
-`
-			},
-			mockTime: time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC),
+			expectedClass: "6г",
+			expectedDate:  "06.12.2026", // absolute date December 6th
+			mockTime:      time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC),
 		},
 		{
 			name:          "class_and_date intent with day_of_week returns schedule",
 			inputJsonFile: "../test/data/requests/request_6a_klass_monday.json",
-			expectedResponse: `12 января будет 5 уроков
-Уроки начинаются в 08:30
-Математика
-Физика
-Русский язык
-История
-Литература
-Уроки закончатся в 13:05
-`,
-			mockFetcher: func(class string, date string) string {
-				assert.Equal(t, "6а", class)
-				assert.Equal(t, "12.01.2026", date) // next Monday from Wednesday Jan 7, 2026
-				return `12 января будет 5 уроков
-Уроки начинаются в 08:30
-Математика
-Физика
-Русский язык
-История
-Литература
-Уроки закончатся в 13:05
-`
-			},
-			mockTime: time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), // Wednesday
+			expectedClass: "6а",
+			expectedDate:  "12.01.2026",                                 // next Monday from Wednesday Jan 7, 2026
+			mockTime:      time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), // Wednesday
+		},
+		{
+			name:          "day_of_week naming today returns today",
+			inputJsonFile: "../test/data/requests/request_6a_klass_monday.json",
+			expectedClass: "6а",
+			expectedDate:  "12.01.2026",
+			mockTime:      time.Date(2026, 1, 12, 7, 0, 0, 0, time.UTC), // Monday
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			jsonTextBytes, err := os.ReadFile(test.inputJsonFile)
-			assert.NoError(t, err, "Error reading local file")
-			var event domain.Event
-			err = json.Unmarshal(jsonTextBytes, &event)
-			assert.NoError(t, err, "failed parsing json %v")
+			event := readEvent(t, test.inputJsonFile)
 
-			handler := NewAliceHandler(test.mockFetcher)
+			fetched := false
+			handler := NewAliceHandler(func(ctx context.Context, class string, date string) (string, error) {
+				fetched = true
+				assert.Equal(t, test.expectedClass, class)
+				assert.Equal(t, test.expectedDate, date)
+				return "schedule for " + class + " on " + date, nil
+			})
 			if !test.mockTime.IsZero() {
 				handler.TimeNowFunc = func() time.Time { return test.mockTime }
 			}
 
 			response, err := handler.Handle(context.Background(), event)
-			assert.NoError(t, err)
-			if response != nil {
-				assert.Equal(t, test.expectedResponse, response.Response.Text)
-			} else {
-				t.Errorf("Response should be returned")
+			require.NoError(t, err)
+			require.NotNil(t, response, "Response should be returned")
+
+			expected := test.expectedResponse
+			if test.expectedClass != "" {
+				expected = "schedule for " + test.expectedClass + " on " + test.expectedDate
 			}
+			assert.Equal(t, expected, response.Response.Text)
+			assert.Equal(t, test.expectedClass != "", fetched, "fetcher called")
+		})
+	}
+}
+
+func readEvent(t *testing.T, path string) domain.Event {
+	t.Helper()
+	jsonTextBytes, err := os.ReadFile(path)
+	require.NoError(t, err, "Error reading local file")
+	var event domain.Event
+	require.NoError(t, json.Unmarshal(jsonTextBytes, &event), "failed parsing json")
+	return event
+}
+
+func TestHandlerReportsFetchError(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/request_6a_klass_monday.json")
+	handler := NewAliceHandler(func(ctx context.Context, class string, date string) (string, error) {
+		return "", errors.New("site is down")
+	})
+
+	response, err := handler.Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.Equal(t, FetchErrorText, response.Response.Text)
+}
+
+func TestHandlerPassesContextToFetcher(t *testing.T) {
+	type key struct{}
+	ctx := context.WithValue(context.Background(), key{}, "marker")
+	event := readEvent(t, "../test/data/requests/request_6a_klass_monday.json")
+	handler := NewAliceHandler(func(ctx context.Context, class string, date string) (string, error) {
+		assert.Equal(t, "marker", ctx.Value(key{}))
+		return "ok", nil
+	})
+
+	_, err := handler.Handle(ctx, event)
+	require.NoError(t, err)
+}
+
+func TestExtractClassNameNormalisesLetter(t *testing.T) {
+	h := NewAliceHandler(nil)
+	slots := domain.SlotsClassAndDate{
+		ClassNumber:    domain.Slot{Value: float64(6)},
+		ClassCharacter: domain.Slot{Value: " А "},
+	}
+	assert.Equal(t, "6а", h.extractClassName(slots))
+}
+
+func TestResolveDate(t *testing.T) {
+	dateSlot := func(values map[string]interface{}) domain.Slot { return domain.Slot{Value: values} }
+	tests := []struct {
+		name     string
+		now      time.Time
+		timezone string
+		slot     domain.Slot
+		expected string
+	}{
+		{
+			name:     "no slot",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     domain.Slot{},
+			expected: "",
+		},
+		{
+			name:     "date without year later this year",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     dateSlot(map[string]interface{}{"day": 25.0, "month": 12.0}),
+			expected: "25.12.2026",
+		},
+		{
+			name:     "date without year recently passed stays this year",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     dateSlot(map[string]interface{}{"day": 1.0, "month": 12.0}),
+			expected: "01.12.2026",
+		},
+		{
+			name:     "date without year long passed means next year",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     dateSlot(map[string]interface{}{"day": 15.0, "month": 1.0}),
+			expected: "15.01.2027",
+		},
+		{
+			name:     "explicit year is kept",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     dateSlot(map[string]interface{}{"day": 15.0, "month": 1.0, "year": 2026.0}),
+			expected: "15.01.2026",
+		},
+		{
+			name:     "impossible date is rejected",
+			now:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			slot:     dateSlot(map[string]interface{}{"day": 31.0, "month": 2.0}),
+			expected: "",
+		},
+		{
+			name:     "tomorrow uses the user's time zone",
+			now:      time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC), // 03:00 on 11.12 in Novosibirsk
+			timezone: "Asia/Novosibirsk",
+			slot:     dateSlot(map[string]interface{}{"day": 1.0, "day_is_relative": true}),
+			expected: "12.12.2026",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := NewAliceHandler(nil)
+			h.TimeNowFunc = func() time.Time { return tt.now }
+			assert.Equal(t, tt.expected, h.resolveDate(tt.timezone, tt.slot))
 		})
 	}
 }
@@ -198,7 +258,7 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физика", IsCancelled: true},
 				},
 			},
-			expected: "17 января будет два урока\n" +
+			expected: "17 января будет один урок\n" +
 				"Уроки начинаются в 08:30\n" +
 				"Математика\n" +
 				"Физика - отменен\n" +
@@ -270,17 +330,15 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 				"Уроки закончатся в 13:05\n",
 		},
 		{
-			name: "empty lesson name with cancelled flag",
+			name: "all lessons cancelled",
 			day:  "21.01.2024",
 			daySchedule: domain.DaySchedule{
 				{
 					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "", IsCancelled: true},
 				},
 			},
-			expected: "21 января будет один урок\n" +
-				"Уроки начинаются в 08:30\n" +
-				"нет урока - отменен\n" +
-				"Уроки закончатся в 09:15\n",
+			expected: "21 января все уроки отменены\n" +
+				"нет урока - отменен\n",
 		},
 		{
 			name: "multiple groups with cancelled lesson",
@@ -311,19 +369,75 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 3, TimeRange: [2]string{"10:20", "11:05"}, Name: "История", IsCancelled: true},
 				},
 			},
-			expected: "23 января будет три урока\n" +
+			expected: "23 января будет один урок\n" +
 				"Уроки начинаются в 09:25\n" +
 				"Математика - отменен\n" +
 				"Физика\n" +
 				"История - отменен\n" +
 				"Уроки закончатся в 10:10\n",
 		},
+		{
+			name:        "no lessons",
+			day:         "25.01.2024",
+			daySchedule: domain.DaySchedule{},
+			expected:    "25 января уроков нет\n",
+		},
+		{
+			name:        "nil schedule",
+			day:         "25.01.2024",
+			daySchedule: nil,
+			expected:    "25 января уроков нет\n",
+		},
+		{
+			name: "empty lesson slots are skipped",
+			day:  "26.01.2024",
+			daySchedule: domain.DaySchedule{
+				{},
+				{
+					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физика"},
+				},
+			},
+			expected: "26 января будет один урок\n" +
+				"Уроки начинаются в 09:25\n" +
+				"Физика\n" +
+				"Уроки закончатся в 10:10\n",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := FormatDayToAliceResponse(tt.day, tt.daySchedule)
+			result, err := FormatDayToAliceResponse(tt.day, tt.daySchedule)
+			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result, "FormatDayToAliceResponse() mismatch")
+		})
+	}
+}
+
+func TestFormatDayToAliceResponseRejectsInvalidDate(t *testing.T) {
+	_, err := FormatDayToAliceResponse("not a date", nil)
+	assert.Error(t, err)
+}
+
+func TestFormatScheduleResponse(t *testing.T) {
+	schedule := domain.Schedule{
+		"7а": {
+			"05.01.2026": {{{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Математика"}}},
+			"11.01.2026": {},
+		},
+	}
+	tests := []struct {
+		name, class, date, expected string
+	}{
+		{"lessons", "7а", "05.01.2026", "5 января будет один урок\nУроки начинаются в 08:30\nМатематика\nУроки закончатся в 09:15\n"},
+		{"day off", "7а", "11.01.2026", "11 января уроков нет\n"},
+		{"unknown class", "12я", "05.01.2026", "Я не нашла класс 12я в расписании лицея. Назовите номер и букву класса, например: пятый А."},
+		{"date not published", "7а", "20.01.2026", "Расписания на 20 января пока нет."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := FormatScheduleResponse(schedule, tt.class, tt.date)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
 		})
 	}
 }

@@ -20,7 +20,11 @@ func TestLessonsFormatter(t *testing.T) {
 		{"ten lessons", 10, "10 уроков"},
 		{"twenty lessons", 20, "20 уроков"},
 		{"zero lessons", 0, "0 уроков"},
-		{"twenty one lessons", 21, "21 уроков"},
+		{"eleven lessons", 11, "11 уроков"},
+		{"twelve lessons", 12, "12 уроков"},
+		{"twenty one lessons", 21, "21 урок"},
+		{"twenty two lessons", 22, "22 урока"},
+		{"twenty five lessons", 25, "25 уроков"},
 		{"hundred lessons", 100, "100 уроков"},
 	}
 
@@ -57,8 +61,14 @@ func TestFormatDate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := FormatDate(tt.dateString)
+			result, err := FormatDate(tt.dateString)
+			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, result, "FormatDate() mismatch for date %s", tt.dateString)
 		})
 	}
+}
+
+func TestFormatDateRejectsInvalidDate(t *testing.T) {
+	_, err := FormatDate("31.02.2024")
+	assert.Error(t, err)
 }

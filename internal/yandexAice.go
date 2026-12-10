@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"kevich/lyceum-nstu-schedule/domain"
+	"kevich/lyceum-nstu-schedule/tools"
+	"strings"
 	"time"
+	_ "time/tzdata" // the cloud runtime may have no zoneinfo; user time zones must still resolve
 )
 
-type ScheduleFetcher func(class string, date string) string
+// ScheduleFetcher returns the Alice reply with the schedule of a class for a date ("02.01.2006").
+type ScheduleFetcher func(ctx context.Context, class string, date string) (string, error)
 
 type AliceHandler struct {
 	Fetcher     ScheduleFetcher
@@ -21,34 +25,21 @@ func NewAliceHandler(fetcher ScheduleFetcher) *AliceHandler {
 	}
 }
 
-const GreetingText = "Привет, я могу рассказать расписание инженерного лицея НГТУ. Расписание какого класса и в какой день вас интересует?"
+const (
+	GreetingText     = "Привет, я могу рассказать расписание инженерного лицея НГТУ. Расписание какого класса и в какой день вас интересует?"
+	UnrecognizedText = "Простите, я не смогла распознать команду. Попробуйте еще раз."
+	FetchErrorText   = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
+)
+
+var helpCommands = map[string]bool{
+	"помощь":        true,
+	"что ты умеешь": true,
+}
+
+// How far back a date named without a year may lie before it is taken to mean next year.
+const pastDateTolerance = 2 // months
 
 func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.Response, error) {
-	text := GreetingText
-	if event.Session.MessageID != 0 {
-		text = "Простите, я не смогла распознать команду. Попробуйте еще раз."
-	}
-
-	// Check if we have a class_and_date intent
-	intent := event.Request.NLU.Intents.ClassAndDate
-	if intent.Slots.ClassNumber.Value != nil && intent.Slots.ClassCharacter.Value != nil {
-		className := h.extractClassName(intent.Slots)
-		date := h.resolveDate(event.Meta.Timezone, intent.Slots.Date)
-
-		// If no date slot, try to resolve from day_of_week slot
-		if date == "" {
-			date = h.resolveDayOfWeek(event.Meta.Timezone, intent.Slots.DayOfWeek)
-		}
-
-		if className != "" && date != "" && h.Fetcher != nil {
-			text = h.Fetcher(className, date)
-		}
-	}
-
-	if event.Request.Command == "помощь" || event.Request.Command == "что ты умеешь" {
-		text = domain.HelpText
-	}
-
 	return &domain.Response{
 		Version: event.Version,
 		Session: domain.ResponseSession{
@@ -57,10 +48,37 @@ func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.
 			UserID:    event.Session.UserID,
 		},
 		Response: domain.ResponsePayload{
-			Text:       text,
+			Text:       h.replyText(ctx, event),
 			EndSession: false,
 		},
 	}, nil
+}
+
+func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string {
+	if helpCommands[event.Request.Command] {
+		return domain.HelpText
+	}
+
+	slots := event.Request.NLU.Intents.ClassAndDate.Slots
+	if className := h.extractClassName(slots); className != "" && h.Fetcher != nil {
+		date := h.resolveDate(event.Meta.Timezone, slots.Date)
+		if date == "" {
+			date = h.resolveDayOfWeek(event.Meta.Timezone, slots.DayOfWeek)
+		}
+		if date != "" {
+			text, err := h.Fetcher(ctx, className, date)
+			if err != nil {
+				tools.CheckError(err, "could not get schedule:")
+				return FetchErrorText
+			}
+			return text
+		}
+	}
+
+	if event.Session.MessageID == 0 {
+		return GreetingText
+	}
+	return UnrecognizedText
 }
 
 func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
@@ -72,7 +90,7 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%d%s", int(classNum), classChar)
+	return fmt.Sprintf("%d%s", int(classNum), strings.ToLower(strings.TrimSpace(classChar)))
 }
 
 var russianWeekdays = map[string]time.Weekday{
@@ -88,75 +106,78 @@ var russianWeekdays = map[string]time.Weekday{
 	"воскресенье": time.Sunday,
 }
 
-func (h *AliceHandler) resolveDayOfWeek(timezone string, dayOfWeekSlot domain.Slot) string {
-	if dayOfWeekSlot.Value == nil {
-		return ""
+func location(timezone string) *time.Location {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.UTC
 	}
+	return loc
+}
 
+// resolveDayOfWeek returns the nearest date falling on the named weekday, today included.
+func (h *AliceHandler) resolveDayOfWeek(timezone string, dayOfWeekSlot domain.Slot) string {
 	dayName, ok := dayOfWeekSlot.Value.(string)
 	if !ok {
 		return ""
 	}
 
-	targetWeekday, ok := russianWeekdays[dayName]
+	targetWeekday, ok := russianWeekdays[strings.ToLower(dayName)]
 	if !ok {
 		return ""
 	}
 
-	loc, err := time.LoadLocation(timezone)
-	if err != nil {
-		loc = time.UTC
-	}
+	now := h.TimeNowFunc().In(location(timezone))
+	daysUntil := (int(targetWeekday) - int(now.Weekday()) + 7) % 7
+	return now.AddDate(0, 0, daysUntil).Format(DateLayout)
+}
 
-	now := h.TimeNowFunc().In(loc)
-	currentWeekday := now.Weekday()
-
-	// Calculate days until the target weekday
-	daysUntil := int(targetWeekday) - int(currentWeekday)
-	if daysUntil <= 0 {
-		daysUntil += 7 // Move to next week if today or past
-	}
-
-	targetDate := now.AddDate(0, 0, daysUntil)
-	return targetDate.Format("02.01.2006")
+// makeDate builds a date and reports false for impossible ones such as 31 February.
+func makeDate(year, month, day int, loc *time.Location) (time.Time, bool) {
+	date := time.Date(year, time.Month(month), day, 0, 0, 0, 0, loc)
+	return date, date.Year() == year && int(date.Month()) == month && date.Day() == day
 }
 
 func (h *AliceHandler) resolveDate(timezone string, dateSlot domain.Slot) string {
-	if dateSlot.Value == nil {
-		return ""
-	}
-
 	valueMap, ok := dateSlot.Value.(map[string]interface{})
 	if !ok {
 		return ""
 	}
 
-	loc, err := time.LoadLocation(timezone)
-	if err != nil {
-		loc = time.UTC
-	}
-
+	loc := location(timezone)
 	now := h.TimeNowFunc().In(loc)
 
 	if dayIsRelative, ok := valueMap["day_is_relative"].(bool); ok && dayIsRelative {
 		if dayOffset, ok := valueMap["day"].(float64); ok {
-			targetDate := now.AddDate(0, 0, int(dayOffset))
-			return targetDate.Format("02.01.2006")
+			return now.AddDate(0, 0, int(dayOffset)).Format(DateLayout)
 		}
+		return ""
 	}
 
 	day, dayOk := valueMap["day"].(float64)
 	month, monthOk := valueMap["month"].(float64)
-	year, yearOk := valueMap["year"].(float64)
-
-	if dayOk && monthOk {
-		if !yearOk {
-			year = float64(now.Year())
-		}
-		return fmt.Sprintf("%02d.%02d.%d", int(day), int(month), int(year))
+	if !dayOk || !monthOk {
+		return ""
 	}
 
-	return ""
+	if year, yearOk := valueMap["year"].(float64); yearOk {
+		date, valid := makeDate(int(year), int(month), int(day), loc)
+		if !valid {
+			return ""
+		}
+		return date.Format(DateLayout)
+	}
+
+	// No year given: take this year's date unless it is well in the past
+	// (in December "15 января" means next January).
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	date, valid := makeDate(now.Year(), int(month), int(day), loc)
+	if !valid || date.Before(today.AddDate(0, -pastDateTolerance, 0)) {
+		date, valid = makeDate(now.Year()+1, int(month), int(day), loc)
+	}
+	if !valid {
+		return ""
+	}
+	return date.Format(DateLayout)
 }
 
 func hasNotCancelledLesson(lessons []domain.Lesson) bool {
@@ -168,30 +189,61 @@ func hasNotCancelledLesson(lessons []domain.Lesson) bool {
 	return false
 }
 
-func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) string {
-	dayString := ""
-	lessonFormatter := LessonsFormatter()
-	xLessons := lessonFormatter.Sprintf("%d уроков", len(daySchedule))
-	dayString += fmt.Sprintf("%s будет %s\n", FormatDate(day), xLessons)
+// FormatScheduleResponse answers for a class and date, including when either is not in the schedule.
+func FormatScheduleResponse(schedule domain.Schedule, class string, date string) (string, error) {
+	classSchedule, ok := schedule[class]
+	if !ok {
+		return fmt.Sprintf("Я не нашла класс %s в расписании лицея. Назовите номер и букву класса, например: пятый А.", class), nil
+	}
+	daySchedule, ok := classSchedule[date]
+	if !ok {
+		dateText, err := FormatDate(date)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Расписания на %s пока нет.", dateText), nil
+	}
+	return FormatDayToAliceResponse(date, daySchedule)
+}
 
-	// Use first/last non-cancelled lesson slot for day boundaries.
-	// If all lessons are cancelled, fall back to the original slot boundaries.
-	firstSlotIdx := 0
-	lastSlotIdx := len(daySchedule) - 1
-	foundActiveSlot := false
-	for i, lessons := range daySchedule {
+// FormatDayToAliceResponse lists the lessons of a day. Cancelled lessons are listed
+// but neither counted nor used for the start and end times.
+func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (string, error) {
+	dateText, err := FormatDate(day)
+	if err != nil {
+		return "", err
+	}
+
+	slots := make(domain.DaySchedule, 0, len(daySchedule))
+	for _, lessons := range daySchedule {
+		if len(lessons) > 0 {
+			slots = append(slots, lessons)
+		}
+	}
+	if len(slots) == 0 {
+		return fmt.Sprintf("%s уроков нет\n", dateText), nil
+	}
+
+	firstActive, lastActive, activeCount := -1, -1, 0
+	for i, lessons := range slots {
 		if hasNotCancelledLesson(lessons) {
-			if !foundActiveSlot {
-				firstSlotIdx = i
-				foundActiveSlot = true
+			if firstActive < 0 {
+				firstActive = i
 			}
-			lastSlotIdx = i
+			lastActive = i
+			activeCount++
 		}
 	}
 
-	dayString += fmt.Sprintf("Уроки начинаются в %s\n", daySchedule[firstSlotIdx][0].TimeRange[0])
+	var b strings.Builder
+	if activeCount == 0 {
+		fmt.Fprintf(&b, "%s все уроки отменены\n", dateText)
+	} else {
+		fmt.Fprintf(&b, "%s будет %s\n", dateText, LessonsFormatter().Sprintf("%d уроков", activeCount))
+		fmt.Fprintf(&b, "Уроки начинаются в %s\n", slots[firstActive][0].TimeRange[0])
+	}
 
-	for _, lessons := range daySchedule {
+	for _, lessons := range slots {
 		for index, lesson := range lessons {
 			name := lesson.Name
 			if name == "" {
@@ -201,14 +253,15 @@ func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) string
 				name += " - отменен"
 			}
 			if len(lessons) > 1 {
-				dayString += fmt.Sprintf("%d группа - %s\n", index+1, name)
+				fmt.Fprintf(&b, "%d группа - %s\n", index+1, name)
 			} else {
-				dayString += fmt.Sprintf("%s\n", name)
+				fmt.Fprintf(&b, "%s\n", name)
 			}
-
 		}
 	}
 
-	dayString += fmt.Sprintf("Уроки закончатся в %s\n", daySchedule[lastSlotIdx][0].TimeRange[1])
-	return dayString
+	if activeCount > 0 {
+		fmt.Fprintf(&b, "Уроки закончатся в %s\n", slots[lastActive][0].TimeRange[1])
+	}
+	return b.String(), nil
 }

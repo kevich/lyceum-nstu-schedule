@@ -8,9 +8,16 @@ import (
 	"kevich/lyceum-nstu-schedule/domain"
 	"kevich/lyceum-nstu-schedule/internal"
 	"kevich/lyceum-nstu-schedule/internal/api"
-	"kevich/lyceum-nstu-schedule/tools"
-	"net/http"
 	"os"
+	"time"
+)
+
+// scheduleTTL is how long a warm function instance reuses the downloaded schedule.
+const scheduleTTL = 10 * time.Minute
+
+var (
+	scheduleAPI   = api.NewScheduleAPI()
+	scheduleCache = internal.NewScheduleCache(scheduleTTL)
 )
 
 // Handler is the Yandex.Alice skill handler entry point
@@ -19,21 +26,38 @@ func Handler(ctx context.Context, event domain.Event) (*domain.Response, error) 
 	return handler.Handle(ctx, event)
 }
 
-func fetchDataAndReturnAliceResponse(class string, date string) string {
-	apiClient := api.ScheduleAPI{Client: &http.Client{}, BaseURL: api.BaseUrl}
-	return fetchDataAndReturnAliceResponseWithClient(class, date, &apiClient)
+func fetchDataAndReturnAliceResponse(ctx context.Context, class string, date string) (string, error) {
+	schedule, err := scheduleCache.Get(ctx, func(ctx context.Context) (domain.Schedule, error) {
+		return loadSchedule(ctx, scheduleAPI)
+	})
+	if err != nil {
+		return "", err
+	}
+	return internal.FormatScheduleResponse(schedule, class, date)
 }
 
-func fetchDataAndReturnAliceResponseWithClient(class string, date string, apiClient *api.ScheduleAPI) string {
-	jsonData, err := apiClient.ApiGetData()
-	tools.CheckError(err, "failed getting json %v")
+func fetchDataAndReturnAliceResponseWithClient(ctx context.Context, class string, date string, apiClient *api.ScheduleAPI) (string, error) {
+	schedule, err := loadSchedule(ctx, apiClient)
+	if err != nil {
+		return "", err
+	}
+	return internal.FormatScheduleResponse(schedule, class, date)
+}
+
+func loadSchedule(ctx context.Context, apiClient *api.ScheduleAPI) (domain.Schedule, error) {
+	jsonData, err := apiClient.ApiGetData(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed getting json: %w", err)
+	}
 	var input domain.ScheduleDataJSON
-	err = json.Unmarshal(jsonData, &input)
-	tools.CheckError(err, "failed parsing json %v")
-	reformatted, err := internal.ReformatSchedule(input)
-	tools.CheckError(err, "could not reformat schedule")
-	my := reformatted[class][date]
-	return internal.FormatDayToAliceResponse(date, my)
+	if err := json.Unmarshal(jsonData, &input); err != nil {
+		return nil, fmt.Errorf("failed parsing json: %w", err)
+	}
+	schedule, err := internal.ReformatSchedule(input)
+	if err != nil {
+		return nil, fmt.Errorf("could not reformat schedule: %w", err)
+	}
+	return schedule, nil
 }
 
 type Config struct {
@@ -44,7 +68,7 @@ type Config struct {
 func parseFlags(args []string) (*Config, error) {
 	fs := flag.NewFlagSet("schedule", flag.ContinueOnError)
 	class := fs.String("class", "7а", "schedule for a class")
-	date := fs.String("date", "", "schedule for a date")
+	date := fs.String("date", "", "schedule for a date (DD.MM.YYYY), today if empty")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -59,8 +83,16 @@ func parseFlags(args []string) (*Config, error) {
 func main() {
 	config, err := parseFlags(os.Args[1:])
 	if err != nil {
-		fmt.Println("Error parsing flags:", err)
-		return
+		fmt.Fprintln(os.Stderr, "Error parsing flags:", err)
+		os.Exit(2)
 	}
-	fmt.Println(fetchDataAndReturnAliceResponse(config.Class, config.Date))
+	if config.Date == "" {
+		config.Date = time.Now().Format(internal.DateLayout)
+	}
+	text, err := fetchDataAndReturnAliceResponse(context.Background(), config.Class, config.Date)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+	fmt.Print(text)
 }

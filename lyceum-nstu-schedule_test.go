@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"kevich/lyceum-nstu-schedule/internal/api"
 	"kevich/lyceum-nstu-schedule/tools"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const scheduleHtmlTemplate = `<!DOCTYPE html>
@@ -68,6 +70,27 @@ func TestFetchDataAndReturnAliceResponse(t *testing.T) {
 		expectedOutput string
 	}{
 		{
+			name:           "day without lessons",
+			class:          "7а",
+			date:           "11.01.2026",
+			scheduleJSON:   scheduleJSONTemplate,
+			expectedOutput: "11 января уроков нет\n",
+		},
+		{
+			name:           "unknown class",
+			class:          "12я",
+			date:           "05.01.2026",
+			scheduleJSON:   scheduleJSONTemplate,
+			expectedOutput: "Я не нашла класс 12я в расписании лицея. Назовите номер и букву класса, например: пятый А.",
+		},
+		{
+			name:           "date outside the published schedule",
+			class:          "7а",
+			date:           "20.01.2026",
+			scheduleJSON:   scheduleJSONTemplate,
+			expectedOutput: "Расписания на 20 января пока нет.",
+		},
+		{
 			name:         "returns schedule for 7а on Monday",
 			class:        "7а",
 			date:         "05.01.2026",
@@ -88,7 +111,8 @@ func TestFetchDataAndReturnAliceResponse(t *testing.T) {
 			defer server.Close()
 
 			apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
-			result := fetchDataAndReturnAliceResponseWithClient(tt.class, tt.date, apiClient)
+			result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), tt.class, tt.date, apiClient)
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedOutput, result)
 		})
 	}
@@ -131,7 +155,8 @@ func TestFetchDataAndReturnAliceResponseWithReplacement(t *testing.T) {
 	defer server.Close()
 
 	apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
-	result := fetchDataAndReturnAliceResponseWithClient("7а", "05.01.2026", apiClient)
+	result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
+	require.NoError(t, err)
 
 	assert.Contains(t, result, "Физика", "Should contain replaced lesson (Физика instead of Математика)")
 	assert.Contains(t, result, "Русский язык", "Should contain regular lesson")
@@ -175,9 +200,11 @@ func TestFetchDataAndReturnAliceResponseWithCancellation(t *testing.T) {
 	defer server.Close()
 
 	apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
-	result := fetchDataAndReturnAliceResponseWithClient("7а", "05.01.2026", apiClient)
+	result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
+	require.NoError(t, err)
 
-	assert.Contains(t, result, "отменен", "Should indicate cancelled lesson")
+	assert.Contains(t, result, "Математика - отменен", "Should indicate cancelled lesson")
+	assert.Contains(t, result, "Уроки начинаются в 09:25", "Cancelled first lesson should not set the start time")
 	assert.Contains(t, result, "Математика", "Should show original subject name")
 }
 
@@ -214,10 +241,12 @@ func TestFetchDataAndReturnAliceResponseMultipleClasses(t *testing.T) {
 
 	apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
 
-	result7a := fetchDataAndReturnAliceResponseWithClient("7а", "05.01.2026", apiClient)
+	result7a, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
+	require.NoError(t, err)
 	assert.Contains(t, result7a, "Математика", "7а should have Математика")
 
-	result8b := fetchDataAndReturnAliceResponseWithClient("8б", "05.01.2026", apiClient)
+	result8b, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "8б", "05.01.2026", apiClient)
+	require.NoError(t, err)
 	assert.Contains(t, result8b, "Физика", "8б should have Физика")
 }
 
@@ -279,4 +308,26 @@ func TestParseFlags(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFetchDataAndReturnAliceResponseReturnsErrorWhenSiteFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		http.Error(rw, "boom", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
+	result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
+	assert.Error(t, err)
+	assert.Empty(t, result)
+}
+
+func TestFetchDataAndReturnAliceResponseReturnsErrorWhenSiteIsDown(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	url := server.URL
+	server.Close()
+
+	apiClient := &api.ScheduleAPI{Client: &http.Client{}, BaseURL: url}
+	_, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
+	assert.Error(t, err)
 }
