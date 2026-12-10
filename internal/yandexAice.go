@@ -102,7 +102,7 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 
 	logger := LoggerFromContext(ctx)
 	slots := event.Request.NLU.Intents.ClassAndDate.Slots
-	className, date := h.extractClassName(slots), ""
+	className, date := h.extractClassName(slots, event.Request.NLU.Entities), ""
 	if className != "" {
 		date = h.resolveDate(event.Meta.Timezone, slots.Date)
 		if date == "" {
@@ -133,8 +133,12 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 	return UnrecognizedText
 }
 
-func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
+func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate, entities []domain.Entity) string {
 	classNum, ok := classNumber(slots.ClassNumber.Value)
+	if !ok && slots.ClassNumber.Value != nil {
+		// A word the table does not know may still be a number Alice recognised itself.
+		classNum, ok = numberEntityAt(entities, slots.ClassNumber.Tokens)
+	}
 	if !ok {
 		return ""
 	}
@@ -155,17 +159,55 @@ func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate) string {
 }
 
 // classNumber reads the class_number slot: a YANDEX.NUMBER gives a number, while the
-// grammar's own list of numbers ("10" | "десять" ...) gives its %value as a string.
+// grammar's own list of numbers gives its %value as a string, either digits ("10") or
+// the spoken word ("восьмой", "десять").
 func classNumber(value interface{}) (float64, bool) {
 	switch v := value.(type) {
 	case float64:
 		return v, true
 	case string:
-		number, err := strconv.Atoi(strings.TrimSpace(v))
+		word := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(v)), "ё", "е")
+		if number, ok := spokenClassNumbers[word]; ok {
+			return float64(number), true
+		}
+		number, err := strconv.Atoi(word)
 		return float64(number), err == nil
 	}
 	return 0, false
 }
+
+// numberEntityAt returns the YANDEX.NUMBER entity spanning exactly the given tokens.
+func numberEntityAt(entities []domain.Entity, tokens domain.EntityTokens) (float64, bool) {
+	for _, entity := range entities {
+		if entity.Type != domain.EntityYandexNumber || entity.Tokens != tokens {
+			continue
+		}
+		if number, ok := entity.Value.(float64); ok {
+			return number, true
+		}
+	}
+	return 0, false
+}
+
+// spokenClassNumbers maps spoken class numbers to digits: cardinals ("восемь") and
+// ordinals in the cases a request uses ("восьмой", "восьмого", "восьмому", "восьмом", "восьмым").
+var spokenClassNumbers = func() map[string]int {
+	numbers := map[string]int{
+		"один": 1, "два": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
+		"семь": 7, "восемь": 8, "девять": 9, "десять": 10, "одиннадцать": 11,
+		"третий": 3, "третьего": 3, "третьему": 3, "третьем": 3, "третьим": 3,
+	}
+	ordinals := map[string]int{
+		"перв": 1, "втор": 2, "четверт": 4, "пят": 5, "шест": 6,
+		"седьм": 7, "восьм": 8, "девят": 9, "десят": 10, "одиннадцат": 11,
+	}
+	for stem, number := range ordinals {
+		for _, ending := range []string{"ый", "ой", "ого", "ому", "ом", "ым"} {
+			numbers[stem+ending] = number
+		}
+	}
+	return numbers
+}()
 
 var spokenParallelDigits = map[string]string{
 	"один": "1", "одна": "1", "первый": "1",

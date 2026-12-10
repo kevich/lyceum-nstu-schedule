@@ -73,6 +73,13 @@ func TestHandler(t *testing.T) {
 			mockTime:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
 		},
 		{
+			name:          "spoken ordinal class number returns schedule",
+			inputJsonFile: "../test/data/requests/request_8a_saturday_spoken_ordinal.json",
+			expectedClass: "8а",
+			expectedDate:  "12.12.2026",                                   // Saturday after Thursday Dec 10, 2026
+			mockTime:      time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC), // Thursday
+		},
+		{
 			name:          "day_of_week naming today returns today",
 			inputJsonFile: "../test/data/requests/request_6a_klass_monday.json",
 			expectedClass: "6а",
@@ -149,10 +156,10 @@ func TestExtractClassNameNormalisesLetter(t *testing.T) {
 		ClassNumber:    domain.Slot{Value: float64(6)},
 		ClassCharacter: domain.Slot{Value: " А "},
 	}
-	assert.Equal(t, "6а", h.extractClassName(slots))
+	assert.Equal(t, "6а", h.extractClassName(slots, nil))
 }
 
-// The grammar lists class numbers as words, so the slot holds a string such as "10".
+// The grammar lists class numbers as words, so the slot holds a string such as "10" or "восьмой".
 func TestExtractClassNameStringNumber(t *testing.T) {
 	h := NewAliceHandler(nil)
 	tests := []struct {
@@ -163,7 +170,15 @@ func TestExtractClassNameStringNumber(t *testing.T) {
 		{"10", "1", "10-1"},
 		{" 8 ", "а", "8а"},
 		{"11", "три", "11-3"},
-		{"восемь", "а", ""},
+		{"восемь", "а", "8а"},
+		{"восьмой", "а", "8а"},
+		{" Восьмого ", "б", "8б"},
+		{"десятом", "2", "10-2"},
+		{"одиннадцатый", "три", "11-3"},
+		{"третьем", "в", "3в"},
+		{"четвёртый", "а", "4а"},
+		{"двенадцатый", "а", ""},
+		{"восьмой класс", "а", ""},
 		{"", "а", ""},
 		{nil, "а", ""},
 	}
@@ -173,7 +188,37 @@ func TestExtractClassNameStringNumber(t *testing.T) {
 				ClassNumber:    domain.Slot{Value: tt.number},
 				ClassCharacter: domain.Slot{Value: tt.character},
 			}
-			assert.Equal(t, tt.expected, h.extractClassName(slots))
+			assert.Equal(t, tt.expected, h.extractClassName(slots, nil))
+		})
+	}
+}
+
+// A number word missing from the table falls back to Alice's YANDEX.NUMBER entity on the same token.
+func TestExtractClassNameNumberEntityFallback(t *testing.T) {
+	h := NewAliceHandler(nil)
+	slotTokens := domain.EntityTokens{Start: 4, End: 5}
+	number := func(start, end int, value interface{}) domain.Entity {
+		return domain.Entity{Type: domain.EntityYandexNumber, Tokens: domain.EntityTokens{Start: start, End: end}, Value: value}
+	}
+	tests := []struct {
+		name     string
+		slot     interface{}
+		entities []domain.Entity
+		expected string
+	}{
+		{"entity on the slot token", "восьмёрочка", []domain.Entity{number(4, 5, float64(8))}, "8а"},
+		{"slot value wins over entity", "седьмой", []domain.Entity{number(4, 5, float64(8))}, "7а"},
+		{"entity on another token", "восьмёрочка", []domain.Entity{number(2, 3, float64(8))}, ""},
+		{"entity of another type", "восьмёрочка", []domain.Entity{{Type: domain.EntityYandexString, Tokens: slotTokens, Value: "8"}}, ""},
+		{"no class number slot", nil, []domain.Entity{number(0, 0, float64(8))}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slots := domain.SlotsClassAndDate{
+				ClassNumber:    domain.Slot{Value: tt.slot, Tokens: slotTokens},
+				ClassCharacter: domain.Slot{Value: "а"},
+			}
+			assert.Equal(t, tt.expected, h.extractClassName(slots, tt.entities))
 		})
 	}
 }
@@ -199,7 +244,7 @@ func TestExtractClassNameNumericParallel(t *testing.T) {
 				ClassNumber:    domain.Slot{Value: tt.number},
 				ClassCharacter: domain.Slot{Value: tt.parallel},
 			}
-			assert.Equal(t, tt.expected, h.extractClassName(slots))
+			assert.Equal(t, tt.expected, h.extractClassName(slots, nil))
 		})
 	}
 }

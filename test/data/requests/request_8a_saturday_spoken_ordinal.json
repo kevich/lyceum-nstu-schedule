@@ -1,0 +1,91 @@
+{
+  "meta": {
+    "locale": "ru-RU",
+    "timezone": "UTC",
+    "client_id": "ru.yandex.searchplugin/7.16 (none none; android 4.4.2)",
+    "interfaces": {
+      "screen": {},
+      "payments": {},
+      "account_linking": {}
+    }
+  },
+  "session": {
+    "message_id": 1,
+    "session_id": "270ca072-788d-41ea-8f27-0bddcd5ee4dd",
+    "skill_id": "91cc6444-be20-4cec-867b-456de39292be",
+    "user": {
+      "user_id": "C39A30BD6CAE301C55AC975DC1F0D3304BA674E86D4CB12643464AC207031FE6"
+    },
+    "application": {
+      "application_id": "636D0CCBB04BBA4C66F45C7AED158838B9ACB6666D9720BC037C848FF22CE3C1"
+    },
+    "user_id": "636D0CCBB04BBA4C66F45C7AED158838B9ACB6666D9720BC037C848FF22CE3C1",
+    "new": false
+  },
+  "request": {
+    "command": "скажи расписание лицея нгту 8 а на субботу",
+    "original_utterance": "скажи расписание лицея нгту восьмой а на субботу",
+    "nlu": {
+      "tokens": [
+        "скажи",
+        "расписание",
+        "лицея",
+        "нгту",
+        "8",
+        "а",
+        "на",
+        "субботу"
+      ],
+      "entities": [
+        {
+          "type": "YANDEX.NUMBER",
+          "tokens": {
+            "start": 4,
+            "end": 5
+          },
+          "value": 8
+        }
+      ],
+      "intents": {
+        "class_and_date": {
+          "slots": {
+            "class_number": {
+              "type": "string",
+              "tokens": {
+                "start": 4,
+                "end": 5
+              },
+              "value": "восьмой"
+            },
+            "class_charachter": {
+              "type": "string",
+              "tokens": {
+                "start": 5,
+                "end": 6
+              },
+              "value": "а"
+            },
+            "day_of_week": {
+              "type": "string",
+              "tokens": {
+                "start": 7,
+                "end": 8
+              },
+              "value": "субботу"
+            }
+          }
+        }
+      }
+    },
+    "markup": {
+      "dangerous_context": false
+    },
+    "type": "SimpleUtterance"
+  },
+  "state": {
+    "session": {},
+    "user": {},
+    "application": {}
+  },
+  "version": "1.0"
+}
