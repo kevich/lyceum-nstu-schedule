@@ -462,7 +462,7 @@ func TestFormatScheduleResponse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := FormatScheduleResponse(schedule, tt.class, tt.date)
+			result, err := FormatScheduleResponse(context.Background(), schedule, tt.class, tt.date)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result)
 		})

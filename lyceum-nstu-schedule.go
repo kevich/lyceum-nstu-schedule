@@ -18,11 +18,14 @@ const scheduleTTL = 10 * time.Minute
 var (
 	scheduleAPI   = api.NewScheduleAPI()
 	scheduleCache = internal.NewScheduleCache(scheduleTTL)
+	// requestLogger writes JSON lines to stdout, which Yandex Cloud Functions sends to Cloud Logging.
+	requestLogger = internal.NewJSONLogger(os.Stdout)
 )
 
 // Handler is the Yandex.Alice skill handler entry point
 func Handler(ctx context.Context, event domain.Event) (*domain.Response, error) {
 	handler := internal.NewAliceHandler(fetchDataAndReturnAliceResponse)
+	handler.Logger = requestLogger
 	return handler.Handle(ctx, event)
 }
 
@@ -33,7 +36,7 @@ func fetchDataAndReturnAliceResponse(ctx context.Context, class string, date str
 	if err != nil {
 		return "", err
 	}
-	return internal.FormatScheduleResponse(schedule, class, date)
+	return internal.FormatScheduleResponse(ctx, schedule, class, date)
 }
 
 func fetchDataAndReturnAliceResponseWithClient(ctx context.Context, class string, date string, apiClient *api.ScheduleAPI) (string, error) {
@@ -41,7 +44,7 @@ func fetchDataAndReturnAliceResponseWithClient(ctx context.Context, class string
 	if err != nil {
 		return "", err
 	}
-	return internal.FormatScheduleResponse(schedule, class, date)
+	return internal.FormatScheduleResponse(ctx, schedule, class, date)
 }
 
 func loadSchedule(ctx context.Context, apiClient *api.ScheduleAPI) (domain.Schedule, error) {

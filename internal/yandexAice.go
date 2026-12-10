@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"kevich/lyceum-nstu-schedule/domain"
-	"kevich/lyceum-nstu-schedule/tools"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 	_ "time/tzdata" // the cloud runtime may have no zoneinfo; user time zones must still resolve
@@ -16,12 +17,15 @@ type ScheduleFetcher func(ctx context.Context, class string, date string) (strin
 type AliceHandler struct {
 	Fetcher     ScheduleFetcher
 	TimeNowFunc func() time.Time // For testing, defaults to time.Now
+	// Logger receives the requests the skill could not answer. Defaults to slog.Default().
+	Logger *slog.Logger
 }
 
 func NewAliceHandler(fetcher ScheduleFetcher) *AliceHandler {
 	return &AliceHandler{
 		Fetcher:     fetcher,
 		TimeNowFunc: time.Now,
+		Logger:      slog.Default(),
 	}
 }
 
@@ -32,8 +36,9 @@ const (
 		"Чтобы услышать подсказку ещё раз, скажите «помощь»."
 	UnrecognizedText = "Простите, я не поняла. Назовите класс и день, например: «седьмой А на завтра». " +
 		"Чтобы узнать, что я умею, скажите «помощь»."
-	FetchErrorText = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
-	GoodbyeText    = "До свидания! Чтобы снова узнать расписание, попросите Алису запустить навык."
+	FetchErrorText    = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
+	InternalErrorText = "Что-то пошло не так. Попробуйте спросить ещё раз."
+	GoodbyeText       = "До свидания! Чтобы снова узнать расписание, попросите Алису запустить навык."
 )
 
 var exitCommands = map[string]bool{
@@ -52,11 +57,29 @@ var helpCommands = map[string]bool{
 // How far back a date named without a year may lie before it is taken to mean next year.
 const pastDateTolerance = 2 // months
 
-func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.Response, error) {
+func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (response *domain.Response, err error) {
+	logger := h.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger = logger.With(requestAttrs(event))
+	ctx = ContextWithLogger(ctx, logger)
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.Error("request panicked", "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
+			response, err = newResponse(event, InternalErrorText, false), nil
+		}
+	}()
+
 	text, endSession := GoodbyeText, true
 	if !exitCommands[event.Request.Command] {
 		text, endSession = h.replyText(ctx, event), false
 	}
+	return newResponse(event, text, endSession), nil
+}
+
+func newResponse(event domain.Event, text string, endSession bool) *domain.Response {
 	return &domain.Response{
 		Version: event.Version,
 		Session: domain.ResponseSession{
@@ -68,7 +91,7 @@ func (h *AliceHandler) Handle(ctx context.Context, event domain.Event) (*domain.
 			Text:       text,
 			EndSession: endSession,
 		},
-	}, nil
+	}
 }
 
 func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string {
@@ -76,22 +99,33 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 		return domain.HelpText
 	}
 
+	logger := LoggerFromContext(ctx)
 	slots := event.Request.NLU.Intents.ClassAndDate.Slots
-	if className := h.extractClassName(slots); className != "" && h.Fetcher != nil {
-		date := h.resolveDate(event.Meta.Timezone, slots.Date)
+	className, date := h.extractClassName(slots), ""
+	if className != "" {
+		date = h.resolveDate(event.Meta.Timezone, slots.Date)
 		if date == "" {
 			date = h.resolveDayOfWeek(event.Meta.Timezone, slots.DayOfWeek)
 		}
-		if date != "" {
-			text, err := h.Fetcher(ctx, className, date)
-			if err != nil {
-				tools.CheckError(err, "could not get schedule:")
-				return FetchErrorText
-			}
-			return text
+	}
+	if className != "" && date != "" && h.Fetcher != nil {
+		text, err := h.Fetcher(ctx, className, date)
+		if err != nil {
+			logger.Error("schedule request failed", "class", className, "date", date, "error", err.Error())
+			return FetchErrorText
 		}
+		return text
 	}
 
+	// A launch without a command is a plain greeting, not a failure.
+	if event.Session.MessageID == 0 && event.Request.Command == "" {
+		return GreetingText
+	}
+	reason := "class not recognized"
+	if className != "" {
+		reason = "date not recognized"
+	}
+	logger.Warn("request not understood", "reason", reason, "class", className)
 	if event.Session.MessageID == 0 {
 		return GreetingText
 	}
@@ -232,13 +266,16 @@ func hasNotCancelledLesson(lessons []domain.Lesson) bool {
 }
 
 // FormatScheduleResponse answers for a class and date, including when either is not in the schedule.
-func FormatScheduleResponse(schedule domain.Schedule, class string, date string) (string, error) {
+// A class or date missing from the schedule is logged to the request logger in ctx.
+func FormatScheduleResponse(ctx context.Context, schedule domain.Schedule, class string, date string) (string, error) {
 	classSchedule, ok := schedule[class]
 	if !ok {
+		LoggerFromContext(ctx).Warn("class not in schedule", "class", class, "known_classes", classNames(schedule))
 		return fmt.Sprintf("Я не нашла класс %s в расписании лицея. Назовите номер и букву класса, например: пятый А.", class), nil
 	}
 	daySchedule, ok := classSchedule[date]
 	if !ok {
+		LoggerFromContext(ctx).Warn("date not in schedule", "class", class, "date", date)
 		dateText, err := FormatDate(date)
 		if err != nil {
 			return "", err

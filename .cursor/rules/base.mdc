@@ -65,7 +65,7 @@ A Go application that scrapes and transforms school schedule data from NSTU Lyce
 - Handle errors explicitly with meaningful messages
 
 ### Error Handling
-- Use `tools.CheckError()` for consistent error logging
+- Log requests the skill could not answer through the request logger (`internal.LoggerFromContext`), as structured `slog` fields
 - Return errors from functions rather than panicking
 - Validate inputs early and fail fast
 
@@ -104,7 +104,6 @@ A Go application that scrapes and transforms school schedule data from NSTU Lyce
 
 ### Potential Improvements
 - Configuration management for URLs and settings
-- Structured logging instead of console output
 - Input validation and sanitization
 - Timezone handling for date operations
 - Concurrent processing for multiple classes
