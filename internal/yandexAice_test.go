@@ -35,9 +35,9 @@ func TestHandler(t *testing.T) {
 			expectedResponse: UnrecognizedText,
 		},
 		{
-			name:             "what you can do command returns help message",
+			name:             "what you can do command returns capabilities message",
 			inputJsonFile:    "../test/data/requests/what_you_can_do.json",
-			expectedResponse: domain.HelpText,
+			expectedResponse: domain.CapabilitiesText,
 		},
 		{
 			name:             "help command returns help message",
@@ -618,7 +618,13 @@ func TestHandlerKeepsSessionOpen(t *testing.T) {
 }
 
 func TestReplyTextsFitAliceLimit(t *testing.T) {
-	for _, text := range []string{GreetingText, UnrecognizedText, FetchErrorText, GoodbyeText, domain.HelpText} {
+	for _, text := range []string{GreetingText, UnrecognizedText, FetchErrorText, GoodbyeText, domain.HelpText, domain.CapabilitiesText} {
 		assert.LessOrEqual(t, utf8.RuneCountInString(text), 1024, text)
 	}
+}
+
+// Alice moderation rejects a skill whose auxiliary commands give the same reply.
+func TestHelpRepliesDiffer(t *testing.T) {
+	assert.NotEqual(t, domain.HelpText, domain.CapabilitiesText)
+	assert.Contains(t, domain.CapabilitiesText, "Новосибирского государственного технического университета")
 }

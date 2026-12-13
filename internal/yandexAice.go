@@ -52,9 +52,13 @@ var exitCommands = map[string]bool{
 	"закончить": true,
 }
 
-var helpCommands = map[string]bool{
-	"помощь":        true,
-	"что ты умеешь": true,
+// helpCommands map the auxiliary commands to their replies; «помощь» and «что ты умеешь» must answer differently.
+var helpCommands = map[string]string{
+	"помощь":        domain.HelpText,
+	"помоги":        domain.HelpText,
+	"справка":       domain.HelpText,
+	"что ты умеешь": domain.CapabilitiesText,
+	"что ты можешь": domain.CapabilitiesText,
 }
 
 // How far back a date named without a year may lie before it is taken to mean next year.
@@ -98,8 +102,8 @@ func newResponse(event domain.Event, text string, endSession bool) *domain.Respo
 }
 
 func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string {
-	if helpCommands[event.Request.Command] {
-		return domain.HelpText
+	if text, ok := helpCommands[event.Request.Command]; ok {
+		return text
 	}
 
 	logger := LoggerFromContext(ctx)
