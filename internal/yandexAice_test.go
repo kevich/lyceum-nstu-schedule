@@ -40,6 +40,11 @@ func TestHandler(t *testing.T) {
 			expectedResponse: domain.CapabilitiesText,
 		},
 		{
+			name:             "yandex health-check ping returns pong",
+			inputJsonFile:    "../test/data/requests/ping.json",
+			expectedResponse: PongText,
+		},
+		{
 			name:             "help command returns help message",
 			inputJsonFile:    "../test/data/requests/help.json",
 			expectedResponse: domain.HelpText,

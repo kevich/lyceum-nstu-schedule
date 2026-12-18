@@ -42,7 +42,12 @@ const (
 	FetchErrorText    = "Не получилось загрузить расписание с сайта лицея. Попробуйте чуть позже."
 	InternalErrorText = "Что-то пошло не так. Попробуйте спросить ещё раз."
 	GoodbyeText       = "До свидания! Чтобы снова узнать расписание, попросите Алису запустить навык."
+	// PongText answers the health-check pings Yandex sends to see that the skill is up.
+	PongText = "pong"
 )
+
+// pingUtterance marks a Yandex health check in original_utterance; it is answered without logging.
+const pingUtterance = "ping"
 
 var exitCommands = map[string]bool{
 	"хватит":    true,
@@ -102,6 +107,9 @@ func newResponse(event domain.Event, text string, endSession bool) *domain.Respo
 }
 
 func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string {
+	if event.Request.OriginalUtterance == pingUtterance {
+		return PongText
+	}
 	if text, ok := helpCommands[event.Request.Command]; ok {
 		return text
 	}

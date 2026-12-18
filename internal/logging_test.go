@@ -113,6 +113,7 @@ func TestHandlerDoesNotLogAnsweredRequests(t *testing.T) {
 	for _, path := range []string{
 		"../test/data/requests/empty_first_request.json",
 		"../test/data/requests/help.json",
+		"../test/data/requests/ping.json",
 		"../test/data/requests/request_6a_klass_monday.json",
 	} {
 		t.Run(path, func(t *testing.T) {
