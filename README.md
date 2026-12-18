@@ -14,6 +14,13 @@ A Go application that scrapes and transforms NSTU Lyceum schedule data into a st
 ### Development
 Prerequisites: Go 1.23+
 
+### Deployment
+Every push to `main` deploys the skill: the `deploy` job of the GitHub Actions workflow
+([`.github/workflows/go.yml`](.github/workflows/go.yml)) publishes a new Yandex Cloud Functions version
+once build, vet and tests pass. Pull requests and other branches are only built and tested, never deployed.
+The job reads the service account key from the `YC_SA_JSON_CREDENTIALS` secret and the folder and function from the
+`YC_FOLDER_ID` and `YC_FUNCTION_NAME` variables.
+
 ### Monitoring
 Requests the skill could not answer are logged as JSON lines to stdout, which Yandex Cloud Functions
 sends to Cloud Logging (the `level` and `msg` fields become the entry's level and message, the rest its JSON payload).
