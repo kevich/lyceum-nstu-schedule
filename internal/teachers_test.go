@@ -180,6 +180,43 @@ func TestFormatTeacherDayAllCancelled(t *testing.T) {
 	assert.Equal(t, "Рабе Ю.А., 5 января: все уроки отменены.\n3-й урок в 10:15 — 9б, История — отменён.", text)
 }
 
+func TestFormatTeacherDayMovedLessons(t *testing.T) {
+	text, err := FormatTeacherDay("Гмерина Л.С.", "24.12.2026", []teacherLesson{
+		{Number: 1, TimeRange: [2]string{"8:15", "9:00"}, Name: "Алгебра", RoomNumber: "228", Classes: []string{"8а"}, IsCancelled: true},
+		{Number: 2, TimeRange: [2]string{"9:10", "9:55"}, Name: "Геометрия", RoomNumber: "228", Classes: []string{"8б"}, IsCancelled: true},
+		{Number: 3, TimeRange: [2]string{"10:15", "11:00"}, Name: "Алгебра", RoomNumber: "228", Classes: []string{"8б"}, IsReplaced: true},
+		{Number: 5, TimeRange: [2]string{"12:10", "12:55"}, Name: "Алгебра", RoomNumber: "228", Classes: []string{"8а"}, IsReplaced: true},
+		{Number: 6, TimeRange: [2]string{"13:05", "13:50"}, Name: "Разговор о важном", RoomNumber: "228", Classes: []string{"8а"}, IsReplaced: true},
+		{Number: 7, TimeRange: [2]string{"14:00", "14:40"}, Name: "Разговор о важном", RoomNumber: "228", Classes: []string{"8а"}, IsCancelled: true},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Гмерина Л.С., 24 декабря: три урока, начало в 10:15.\n"+
+		"2-й урок в 9:10 — 8б, Геометрия, кабинет 228 — отменён.\n"+
+		"3-й урок в 10:15 — 8б, Алгебра, кабинет 228.\n"+
+		"5-й урок в 12:10 — 8а, Алгебра, кабинет 228 — перенесли с 1-го урока.\n"+
+		"6-й урок в 13:05 — 8а, Разговор о важном, кабинет 228 — перенесли с 7-го урока.\n"+
+		"Уроки закончатся в 13:50.", text)
+}
+
+// A lesson shared by classes is moved only when it is replaced for all of them.
+func TestTeacherDaySharedLessonReplacedForOneClass(t *testing.T) {
+	time := func(start, end string) [2]string { return [2]string{start, end} }
+	schedule := domain.Schedule{
+		"10-1": {"05.01.2026": {
+			{{Number: 1, TimeRange: time("08:30", "09:15"), Name: "Физика", Teacher: "Грищенко В.В.", IsCancelled: true}},
+			{{Number: 3, TimeRange: time("10:20", "11:05"), Name: "Физика", Teacher: "Грищенко В.В.", IsReplaced: true}},
+		}},
+		"10-2": {"05.01.2026": {
+			{{Number: 3, TimeRange: time("10:20", "11:05"), Name: "Физика", Teacher: "Грищенко В.В."}},
+		}},
+	}
+	lessons := teacherDay(schedule, "Грищенко В.В.", "05.01.2026")
+	require.Len(t, lessons, 2)
+	assert.Equal(t, []string{"10-1", "10-2"}, lessons[1].Classes)
+	assert.False(t, lessons[1].IsReplaced)
+	assert.Empty(t, findMovedTeacherLessons(lessons))
+}
+
 // The teacher's day built from a real schedule fits the Alice reply limit.
 func TestTeacherDayFromRealSchedule(t *testing.T) {
 	data, err := os.ReadFile("../test/data/schedule_case1_out.json")

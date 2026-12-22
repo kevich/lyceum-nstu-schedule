@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"kevich/lyceum-nstu-schedule/domain"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -26,6 +27,7 @@ type teacherLesson struct {
 	RoomNumber  string
 	Classes     []string
 	IsCancelled bool
+	IsReplaced  bool
 }
 
 // FormatTeacherResponse answers for the teacher named in the query on a date ("02.01.2006").
@@ -62,6 +64,8 @@ func FormatTeacherResponse(ctx context.Context, schedule domain.Schedule, query 
 
 // FormatTeacherDay lists the lessons of a teacher for a day by their numbers, with the classes
 // and rooms. Cancelled lessons are listed but neither counted nor used for the start and end times.
+// A lesson moved to another period, as findMovedTeacherLessons finds it, is told once, on the
+// period it was moved to.
 // Like the class reply, every line ends with punctuation because alice.yandex.ru drops line breaks.
 func FormatTeacherDay(teacher string, date string, lessons []teacherLesson) (string, error) {
 	dateText, err := FormatDate(date)
@@ -70,6 +74,12 @@ func FormatTeacherDay(teacher string, date string, lessons []teacherLesson) (str
 	}
 	if len(lessons) == 0 {
 		return fmt.Sprintf("%s, %s: уроков нет.", teacher, dateText), nil
+	}
+
+	movedFrom := findMovedTeacherLessons(lessons)
+	movedAway := make(map[int]bool, len(movedFrom))
+	for _, source := range movedFrom {
+		movedAway[source] = true
 	}
 
 	activeNumbers := make(map[int]bool)
@@ -92,13 +102,42 @@ func FormatTeacherDay(teacher string, date string, lessons []teacherLesson) (str
 		lines = append(lines, fmt.Sprintf("%s, %s: %s, начало в %s.", teacher, dateText,
 			LessonsFormatter().Sprintf("%d уроков", len(activeNumbers)), first.TimeRange[0]))
 	}
-	for _, lesson := range lessons {
-		lines = append(lines, formatTeacherLesson(lesson))
+	for i, lesson := range lessons {
+		if movedAway[i] {
+			continue
+		}
+		line := formatTeacherLesson(lesson)
+		if source, ok := movedFrom[i]; ok {
+			line = strings.TrimSuffix(line, ".") + " — перенесли " + fromLesson(lessons[source].Number) + "."
+		}
+		lines = append(lines, line)
 	}
 	if last != nil {
 		lines = append(lines, fmt.Sprintf("Уроки закончатся в %s.", last.TimeRange[1]))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// findMovedTeacherLessons maps each lesson that was moved to another period to the index of
+// the cancelled lesson it came from: a replacement with the same subject for the same classes.
+// As in the class reply, each cancelled lesson pairs with at most one replacement, in order.
+// Pairing within the teacher's own lessons also catches a move of one group of a class.
+func findMovedTeacherLessons(lessons []teacherLesson) map[int]int {
+	movedFrom := make(map[int]int)
+	for source, cancelled := range lessons {
+		if !cancelled.IsCancelled {
+			continue
+		}
+		for target, replaced := range lessons {
+			if _, taken := movedFrom[target]; taken || !replaced.IsReplaced || replaced.IsCancelled ||
+				replaced.Name != cancelled.Name || !slices.Equal(replaced.Classes, cancelled.Classes) {
+				continue
+			}
+			movedFrom[target] = source
+			break
+		}
+	}
+	return movedFrom
 }
 
 // formatTeacherLesson gives "3-й урок в 10:15 — 10-1, Литература, кабинет 309."
@@ -144,10 +183,13 @@ func teacherDay(schedule domain.Schedule, teacher string, date string) []teacher
 						Name:        lesson.Name,
 						RoomNumber:  lesson.RoomNumber,
 						IsCancelled: lesson.IsCancelled,
+						IsReplaced:  lesson.IsReplaced,
 					}
 					byKey[key] = existing
 					result = append(result, existing)
 				}
+				// A shared lesson counts as replaced only when it is replaced for every class.
+				existing.IsReplaced = existing.IsReplaced && lesson.IsReplaced
 				if len(existing.Classes) == 0 || existing.Classes[len(existing.Classes)-1] != class {
 					existing.Classes = append(existing.Classes, class)
 				}
