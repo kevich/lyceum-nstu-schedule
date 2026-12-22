@@ -1,0 +1,61 @@
+{
+  "meta": {
+    "locale": "ru-RU",
+    "timezone": "Asia/Novosibirsk",
+    "client_id": "aliced/1.0 (Yandex cucumber; Linux 1.0)",
+    "interfaces": {
+      "screen": {},
+      "payments": {},
+      "account_linking": {}
+    }
+  },
+  "session": {
+    "message_id": 1,
+    "session_id": "5ee8f601-63ad-4299-bd17-e10eb282d7f2",
+    "skill_id": "91cc6444-be20-4cec-867b-456de39292be",
+    "user": {
+      "user_id": "C39A30BD6CAE301C55AC975DC1F0D3304BA674E86D4CB12643464AC207031FE6"
+    },
+    "application": {
+      "application_id": "636D0CCBB04BBA4C66F45C7AED158838B9ACB6666D9720BC037C848FF22CE3C1"
+    },
+    "user_id": "636D0CCBB04BBA4C66F45C7AED158838B9ACB6666D9720BC037C848FF22CE3C1",
+    "new": false
+  },
+  "request": {
+    "command": "расписание цисс на сегодня",
+    "original_utterance": "расписание цисс на сегодня",
+    "nlu": {
+      "tokens": [
+        "расписание",
+        "цисс",
+        "на",
+        "сегодня"
+      ],
+      "entities": [
+        {
+          "tokens": {
+            "start": 2,
+            "end": 4
+          },
+          "type": "YANDEX.DATETIME",
+          "value": {
+            "day": 0,
+            "day_is_relative": true
+          }
+        }
+      ],
+      "intents": {}
+    },
+    "markup": {
+      "dangerous_context": false
+    },
+    "type": "SimpleUtterance"
+  },
+  "state": {
+    "session": {},
+    "user": {},
+    "application": {}
+  },
+  "version": "1.0"
+}

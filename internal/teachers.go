@@ -268,22 +268,10 @@ func normalizeWord(word string) string {
 // FindTeachers returns the teachers whose surname, in any case, is one of the query words.
 // When several match, the first name and patronymic narrow them down by the initials.
 func FindTeachers(teachers []string, query TeacherQuery) []string {
-	words := make(map[string]bool, len(query.Words))
-	for _, word := range query.Words {
-		words[normalizeWord(word)] = true
-	}
-	var matched []string
-	for _, teacher := range teachers {
-		surname, _, ok := splitTeacherName(teacher)
-		if !ok {
-			continue
-		}
-		for _, form := range surnameForms(surname) {
-			if words[form] {
-				matched = append(matched, teacher)
-				break
-			}
-		}
+	matched := matchSurnames(teachers, query.Words, normalizeWord)
+	if len(matched) == 0 {
+		// Alice spells unfamiliar surnames by ear: «Цысс» comes as «цисс», «Кондратьевой» as «кондратьево».
+		matched = matchSurnames(teachers, query.Words, soundKey)
 	}
 	if len(matched) < 2 {
 		return matched
@@ -299,6 +287,43 @@ func FindTeachers(teachers []string, query TeacherQuery) []string {
 		return matched
 	}
 	return narrowed
+}
+
+// matchSurnames returns the teachers with a surname form equal to one of the words, both put through key.
+func matchSurnames(teachers []string, words []string, key func(string) string) []string {
+	keys := make(map[string]bool, len(words))
+	for _, word := range words {
+		keys[key(word)] = true
+	}
+	var matched []string
+	for _, teacher := range teachers {
+		surname, _, ok := splitTeacherName(teacher)
+		if !ok {
+			continue
+		}
+		for _, form := range surnameForms(surname) {
+			if keys[key(form)] {
+				matched = append(matched, teacher)
+				break
+			}
+		}
+	}
+	return matched
+}
+
+// soundKey spells a word the way it sounds, so that the spellings speech recognition mixes up agree:
+// ы and и, unstressed о and а, a final й, soft and hard signs and doubled letters
+// («цысс» and «цис», «кондратьевой» and «кондратьево» give the same key).
+func soundKey(word string) string {
+	replacer := strings.NewReplacer("ё", "е", "ы", "и", "о", "а", "ь", "", "ъ", "")
+	runes := []rune(replacer.Replace(normalizeWord(word)))
+	key := make([]rune, 0, len(runes))
+	for _, r := range runes {
+		if len(key) == 0 || key[len(key)-1] != r {
+			key = append(key, r)
+		}
+	}
+	return strings.TrimSuffix(string(key), "й")
 }
 
 // initialMatches reports whether a spoken name fits the initial at position i; an absent name fits any.

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"kevich/lyceum-nstu-schedule/domain"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +50,8 @@ func contains(items []string, item string) bool {
 }
 
 func TestFindTeachers(t *testing.T) {
-	teachers := []string{"Борисова И.В.", "Борисенко Н.С.", "Орлов И.В.", "Орлова А.А.", "Грачева  О.Н.", "Физкультура 10"}
+	teachers := []string{"Борисова И.В.", "Борисенко Н.С.", "Орлов И.В.", "Орлова А.А.", "Грачева  О.Н.", "Физкультура 10",
+		"Цысс Е.С.", "Кондратьева И.Г."}
 	tests := []struct {
 		name     string
 		query    TeacherQuery
@@ -61,6 +64,10 @@ func TestFindTeachers(t *testing.T) {
 		{"namesakes", TeacherQuery{Words: []string{"орлова"}}, []string{"Орлов И.В.", "Орлова А.А."}},
 		{"namesakes told apart by the name", TeacherQuery{Words: []string{"орлова"}, FirstName: "анна", Patronymic: "александровна"}, []string{"Орлова А.А."}},
 		{"female form names one", TeacherQuery{Words: []string{"орловой"}}, []string{"Орлова А.А."}},
+		{"misheard ы and double letter", TeacherQuery{Words: []string{"расписание", "цисс"}}, []string{"Цысс Е.С."}},
+		{"misheard single letter", TeacherQuery{Words: []string{"цис"}}, []string{"Цысс Е.С."}},
+		{"misheard ending", TeacherQuery{Words: []string{"кондратьево", "на", "сегодня"}}, []string{"Кондратьева И.Г."}},
+		{"exact form wins over sound-alike", TeacherQuery{Words: []string{"цысс", "кондратьево"}}, []string{"Цысс Е.С."}},
 		{"name fitting nobody keeps all", TeacherQuery{Words: []string{"орлова"}, FirstName: "мария"}, []string{"Орлов И.В.", "Орлова А.А."}},
 	}
 	for _, tt := range tests {
@@ -236,5 +243,41 @@ func TestTeacherDayFromRealSchedule(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, found, teacher)
 		assert.LessOrEqual(t, len([]rune(text)), 1024, teacher)
+	}
+}
+
+func TestSoundKey(t *testing.T) {
+	assert.Equal(t, soundKey("Цысс"), soundKey("цис"))
+	assert.Equal(t, soundKey("кондратьевой"), soundKey("кондратьево"))
+	assert.Equal(t, soundKey("Грачёва"), soundKey("грачева"))
+	assert.NotEqual(t, soundKey("борисова"), soundKey("борисенко"))
+}
+
+// Requests from the logs whose surnames Alice misspelled are answered for the right teacher.
+func TestHandlerAnswersMisheardTeachers(t *testing.T) {
+	data, err := os.ReadFile("../test/data/schedule_case1_out.json")
+	require.NoError(t, err)
+	var schedule domain.Schedule
+	require.NoError(t, json.Unmarshal(data, &schedule))
+
+	tests := map[string]string{
+		"request_teacher_tsiss_today.json":         "Цысс Е.С., 2 сентября:",
+		"request_teacher_tsis_repeated_today.json": "Цысс Е.С., 2 сентября:",
+		"request_teacher_kondratievo_today.json":   "Кондратьева И.Г., 2 сентября:",
+	}
+	for file, expected := range tests {
+		t.Run(file, func(t *testing.T) {
+			event := readEvent(t, "../test/data/requests/"+file)
+			handler := NewAliceHandler(nil)
+			// Tuesday morning in Novosibirsk.
+			handler.TimeNowFunc = func() time.Time { return time.Date(2025, 9, 2, 2, 0, 0, 0, time.UTC) }
+			handler.TeacherFetcher = func(ctx context.Context, query TeacherQuery, date string) (string, bool, error) {
+				return FormatTeacherResponse(ctx, schedule, query, date)
+			}
+
+			response, err := handler.Handle(context.Background(), event)
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(response.Response.Text, expected), response.Response.Text)
+		})
 	}
 }

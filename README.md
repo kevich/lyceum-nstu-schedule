@@ -32,7 +32,8 @@ The developer console's test chat runs the draft intent grammar while real devic
 When the intent does not match, the class and day are looked for in the NLU tokens
 (a class number followed by a letter or parallel, a date entity or a weekday).
 A request without a class but with a day is checked for a teacher's surname in any grammatical case
-(«расписание Борисовой на завтра»); the teacher's day is built from the class schedules, so it includes
+(«расписание Борисовой на завтра»); when no form matches exactly, a surname that sounds the same is accepted, since speech
+recognition spells unfamiliar surnames by ear («Цысс» as «цисс», «Кондратьевой» as «кондратьево»). The teacher's day is built from the class schedules, so it includes
 replacements and cancellations. Namesakes are told apart by the first name and patronymic of a `YANDEX.FIO` entity.
 
 | Level | `msg` | When |
