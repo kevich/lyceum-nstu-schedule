@@ -9,6 +9,7 @@ import (
 	"kevich/lyceum-nstu-schedule/internal"
 	"kevich/lyceum-nstu-schedule/internal/api"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -25,18 +26,31 @@ var (
 // Handler is the Yandex.Alice skill handler entry point
 func Handler(ctx context.Context, event domain.Event) (*domain.Response, error) {
 	handler := internal.NewAliceHandler(fetchDataAndReturnAliceResponse)
+	handler.TeacherFetcher = fetchTeacherResponse
 	handler.Logger = requestLogger
 	return handler.Handle(ctx, event)
 }
 
 func fetchDataAndReturnAliceResponse(ctx context.Context, class string, date string) (string, error) {
-	schedule, err := scheduleCache.Get(ctx, func(ctx context.Context) (domain.Schedule, error) {
-		return loadSchedule(ctx, scheduleAPI)
-	})
+	schedule, err := cachedSchedule(ctx)
 	if err != nil {
 		return "", err
 	}
 	return internal.FormatScheduleResponse(ctx, schedule, class, date)
+}
+
+func fetchTeacherResponse(ctx context.Context, query internal.TeacherQuery, date string) (string, bool, error) {
+	schedule, err := cachedSchedule(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	return internal.FormatTeacherResponse(ctx, schedule, query, date)
+}
+
+func cachedSchedule(ctx context.Context) (domain.Schedule, error) {
+	return scheduleCache.Get(ctx, func(ctx context.Context) (domain.Schedule, error) {
+		return loadSchedule(ctx, scheduleAPI)
+	})
 }
 
 func fetchDataAndReturnAliceResponseWithClient(ctx context.Context, class string, date string, apiClient *api.ScheduleAPI) (string, error) {
@@ -64,13 +78,15 @@ func loadSchedule(ctx context.Context, apiClient *api.ScheduleAPI) (domain.Sched
 }
 
 type Config struct {
-	Class string
-	Date  string
+	Class   string
+	Teacher string
+	Date    string
 }
 
 func parseFlags(args []string) (*Config, error) {
 	fs := flag.NewFlagSet("schedule", flag.ContinueOnError)
 	class := fs.String("class", "7а", "schedule for a class")
+	teacher := fs.String("teacher", "", "schedule for a teacher's surname in any case (overrides -class)")
 	date := fs.String("date", "", "schedule for a date (DD.MM.YYYY), today if empty")
 
 	if err := fs.Parse(args); err != nil {
@@ -78,9 +94,21 @@ func parseFlags(args []string) (*Config, error) {
 	}
 
 	return &Config{
-		Class: *class,
-		Date:  *date,
+		Class:   *class,
+		Teacher: *teacher,
+		Date:    *date,
 	}, nil
+}
+
+func runQuery(ctx context.Context, config *Config) (string, error) {
+	if config.Teacher == "" {
+		return fetchDataAndReturnAliceResponse(ctx, config.Class, config.Date)
+	}
+	text, found, err := fetchTeacherResponse(ctx, internal.TeacherQuery{Words: strings.Fields(config.Teacher)}, config.Date)
+	if err == nil && !found {
+		err = fmt.Errorf("teacher %q not in schedule", config.Teacher)
+	}
+	return text, err
 }
 
 func main() {
@@ -92,7 +120,7 @@ func main() {
 	if config.Date == "" {
 		config.Date = time.Now().Format(internal.DateLayout)
 	}
-	text, err := fetchDataAndReturnAliceResponse(context.Background(), config.Class, config.Date)
+	text, err := runQuery(context.Background(), config)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)

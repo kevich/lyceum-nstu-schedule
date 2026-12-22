@@ -641,3 +641,60 @@ func TestHelpRepliesDiffer(t *testing.T) {
 	assert.NotEqual(t, domain.HelpText, domain.CapabilitiesText)
 	assert.Contains(t, domain.CapabilitiesText, "Новосибирского государственного технического университета")
 }
+
+func TestHandlerAnswersTeacherRequest(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/request_teacher_borisova_tomorrow.json")
+	handler := NewAliceHandler(func(ctx context.Context, class string, date string) (string, error) {
+		t.Fatalf("class fetcher called for %s", class)
+		return "", nil
+	})
+	handler.TimeNowFunc = func() time.Time { return time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC) }
+	handler.TeacherFetcher = func(ctx context.Context, query TeacherQuery, date string) (string, bool, error) {
+		assert.Contains(t, query.Words, "борисовой")
+		assert.Equal(t, "11.12.2026", date)
+		return "teacher schedule", true, nil
+	}
+
+	response, err := handler.Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.Equal(t, "teacher schedule", response.Response.Text)
+}
+
+func TestHandlerTeacherFallsBackWhenNoTeacherFound(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/request_teacher_borisova_tomorrow.json")
+	handler := NewAliceHandler(nil)
+	handler.TeacherFetcher = func(ctx context.Context, query TeacherQuery, date string) (string, bool, error) {
+		return "", false, nil
+	}
+
+	response, err := handler.Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.Equal(t, UnrecognizedText, response.Response.Text)
+}
+
+func TestHandlerTeacherFetchError(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/request_teacher_borisova_tomorrow.json")
+	handler := NewAliceHandler(nil)
+	handler.TeacherFetcher = func(ctx context.Context, query TeacherQuery, date string) (string, bool, error) {
+		return "", false, errors.New("site is down")
+	}
+
+	response, err := handler.Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.Equal(t, FetchErrorText, response.Response.Text)
+}
+
+func TestHandlerPrefersClassOverTeacher(t *testing.T) {
+	event := readEvent(t, "../test/data/requests/request_6a_klass_monday.json")
+	handler := NewAliceHandler(func(ctx context.Context, class string, date string) (string, error) {
+		return "class schedule", nil
+	})
+	handler.TeacherFetcher = func(ctx context.Context, query TeacherQuery, date string) (string, bool, error) {
+		t.Fatal("teacher fetcher called for a class request")
+		return "", false, nil
+	}
+
+	response, err := handler.Handle(context.Background(), event)
+	require.NoError(t, err)
+	assert.Equal(t, "class schedule", response.Response.Text)
+}

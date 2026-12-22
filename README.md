@@ -31,13 +31,17 @@ The developer console's test chat runs the draft intent grammar while real devic
 
 When the intent does not match, the class and day are looked for in the NLU tokens
 (a class number followed by a letter or parallel, a date entity or a weekday).
+A request without a class but with a day is checked for a teacher's surname in any grammatical case
+(«расписание Борисовой на завтра»); the teacher's day is built from the class schedules, so it includes
+replacements and cancellations. Namesakes are told apart by the first name and patronymic of a `YANDEX.FIO` entity.
 
 | Level | `msg` | When |
 |-------|-------|------|
 | ERROR | `schedule request failed` | the lyceum site could not be read or parsed (`error` says why) |
 | ERROR | `request panicked` | a bug crashed the handler (`panic`, `stack`); the user gets a generic reply |
-| WARN  | `request not understood` | no class or no date was recognized (`reason`) |
+| WARN  | `request not understood` | no class or teacher, or no date was recognized (`reason`) |
+| WARN  | `teacher ambiguous` | several teachers fit the surname (`teachers`); the user is asked for the name and patronymic |
 | WARN  | `class not in schedule` | the class is not on the site (`known_classes` lists those that are) |
-| WARN  | `date not in schedule` | the site has no schedule for that date yet |
+| WARN  | `date not in schedule` | the site has no schedule for that date yet (`class` or `teacher`) |
 
 To review failures, filter the function's log group by level `WARN` or higher.

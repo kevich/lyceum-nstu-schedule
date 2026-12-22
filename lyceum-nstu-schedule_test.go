@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"kevich/lyceum-nstu-schedule/internal"
 	"kevich/lyceum-nstu-schedule/internal/api"
 	"kevich/lyceum-nstu-schedule/tools"
 	"net/http"
@@ -248,6 +249,23 @@ func TestFetchDataAndReturnAliceResponseMultipleClasses(t *testing.T) {
 	assert.Contains(t, result8b, "Физика", "8б should have Физика")
 }
 
+func TestTeacherResponseFromSite(t *testing.T) {
+	server := createTestServer(scheduleJSONTemplate)
+	defer server.Close()
+	apiClient := &api.ScheduleAPI{Client: server.Client(), BaseURL: server.URL}
+
+	schedule, err := loadSchedule(context.Background(), apiClient)
+	require.NoError(t, err)
+	text, found, err := internal.FormatTeacherResponse(context.Background(), schedule,
+		internal.TeacherQuery{Words: []string{"расписание", "иванова", "на", "понедельник"}}, "05.01.2026")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, `Иванов И.И., 5 января: два урока, начало в 08:30.
+1-й урок в 08:30 — 7а, Математика, кабинет 101.
+3-й урок в 10:20 — 7а, Физика, кабинет 303.
+Уроки закончатся в 11:05.`, text)
+}
+
 func TestParseFlags(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -283,6 +301,12 @@ func TestParseFlags(t *testing.T) {
 			name:           "flags with equals sign syntax",
 			args:           []string{"-class=10г", "-date=15.03.2026"},
 			expectedConfig: &Config{Class: "10г", Date: "15.03.2026"},
+			expectError:    false,
+		},
+		{
+			name:           "teacher flag",
+			args:           []string{"-teacher", "Иванова", "-date", "05.01.2026"},
+			expectedConfig: &Config{Class: "7а", Teacher: "Иванова", Date: "05.01.2026"},
 			expectError:    false,
 		},
 		{

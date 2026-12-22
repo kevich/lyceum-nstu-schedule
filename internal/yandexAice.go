@@ -17,9 +17,15 @@ import (
 // ScheduleFetcher returns the Alice reply with the schedule of a class for a date ("02.01.2006").
 type ScheduleFetcher func(ctx context.Context, class string, date string) (string, error)
 
+// TeacherFetcher returns the Alice reply with the schedule of the teacher named in the query
+// for a date ("02.01.2006"), or false when the query names no teacher of the lyceum.
+type TeacherFetcher func(ctx context.Context, query TeacherQuery, date string) (string, bool, error)
+
 type AliceHandler struct {
-	Fetcher     ScheduleFetcher
-	TimeNowFunc func() time.Time // For testing, defaults to time.Now
+	Fetcher ScheduleFetcher
+	// TeacherFetcher answers requests that name a teacher instead of a class; nil disables them.
+	TeacherFetcher TeacherFetcher
+	TimeNowFunc    func() time.Time // For testing, defaults to time.Now
 	// Logger receives the requests the skill could not answer. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -33,9 +39,10 @@ func NewAliceHandler(fetcher ScheduleFetcher) *AliceHandler {
 }
 
 const (
-	GreetingText = "Привет! Я подскажу расписание уроков Инженерного лицея НГТУ: какие уроки будут у класса, " +
+	GreetingText = "Привет! Я подскажу расписание уроков Инженерного лицея НГТУ: какие уроки будут у класса или учителя, " +
 		"когда они начинаются и заканчиваются, что заменили или отменили.\n" +
-		"Назовите класс и день, например: «седьмой А на завтра», «пятый Б на понедельник» или «девятый В на 2 сентября».\n" +
+		"Назовите класс и день, например: «седьмой А на завтра», «пятый Б на понедельник» или «девятый В на 2 сентября». " +
+		"Могу подсказать и уроки учителя: «расписание Борисовой на пятницу».\n" +
 		"Чтобы услышать подсказку ещё раз, скажите «помощь»."
 	UnrecognizedText = "Простите, я не поняла. Назовите класс и день, например: «седьмой А на завтра». " +
 		"Чтобы узнать, что я умею, скажите «помощь»."
@@ -122,14 +129,8 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 		// The intent grammar misses some phrasings ("десять три на пятницу"), so read the tokens.
 		className = classNameFromTokens(nlu.Tokens, nlu.Entities)
 	}
-	if className != "" {
-		date = h.resolveDate(event.Meta.Timezone, slots.Date)
-		if date == "" {
-			date = h.resolveDayOfWeek(event.Meta.Timezone, slots.DayOfWeek)
-		}
-		if date == "" {
-			date = h.dateFromNLU(event.Meta.Timezone, nlu.Tokens, nlu.Entities)
-		}
+	if className != "" || h.TeacherFetcher != nil {
+		date = h.requestDate(event.Meta.Timezone, slots, nlu)
 	}
 	if className != "" && date != "" && h.Fetcher != nil {
 		text, err := h.Fetcher(ctx, className, date)
@@ -139,12 +140,23 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 		}
 		return text
 	}
+	if className == "" && date != "" && h.TeacherFetcher != nil {
+		// Without a class the request may name a teacher: "расписание Борисовой на завтра".
+		text, found, err := h.TeacherFetcher(ctx, teacherQueryFromNLU(nlu), date)
+		if err != nil {
+			logger.Error("schedule request failed", "date", date, "error", err.Error())
+			return FetchErrorText
+		}
+		if found {
+			return text
+		}
+	}
 
 	// A launch without a command is a plain greeting, not a failure.
 	if event.Session.MessageID == 0 && event.Request.Command == "" {
 		return GreetingText
 	}
-	reason := "class not recognized"
+	reason := "class or teacher not recognized"
 	if className != "" {
 		reason = "date not recognized"
 	}
@@ -153,6 +165,17 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 		return GreetingText
 	}
 	return UnrecognizedText
+}
+
+// requestDate finds the day of the request in the intent slots, then in the NLU tokens and entities.
+func (h *AliceHandler) requestDate(timezone string, slots domain.SlotsClassAndDate, nlu domain.RequestNLU) string {
+	if date := h.resolveDate(timezone, slots.Date); date != "" {
+		return date
+	}
+	if date := h.resolveDayOfWeek(timezone, slots.DayOfWeek); date != "" {
+		return date
+	}
+	return h.dateFromNLU(timezone, nlu.Tokens, nlu.Entities)
 }
 
 func (h *AliceHandler) extractClassName(slots domain.SlotsClassAndDate, entities []domain.Entity) string {

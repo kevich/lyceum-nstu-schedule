@@ -71,7 +71,7 @@ func TestHandlerLogsUnrecognizedRequest(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "WARN", entries[0]["level"])
 	assert.Equal(t, "request not understood", entries[0]["msg"])
-	assert.Equal(t, "class not recognized", entries[0]["reason"])
+	assert.Equal(t, "class or teacher not recognized", entries[0]["reason"])
 	request := entries[0]["request"].(map[string]any)
 	assert.Equal(t, "привет как дела", request["utterance"])
 	assert.Equal(t, []any{"привет", "как", "дела"}, request["tokens"])
