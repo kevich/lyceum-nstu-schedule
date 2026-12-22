@@ -633,3 +633,14 @@ func TestHelpRepliesDiffer(t *testing.T) {
 	assert.NotEqual(t, domain.HelpText, domain.CapabilitiesText)
 	assert.Contains(t, domain.CapabilitiesText, "Новосибирского государственного технического университета")
 }
+
+func TestFormatProbeReplies(t *testing.T) {
+	for command, want := range map[string]string{"формат 1": "\n\n", "формат два": "  \n", "формат 3": "\n2. Алгебра."} {
+		event := readEvent(t, "../test/data/requests/help.json")
+		event.Request.Command = command
+		response, err := NewAliceHandler(nil).Handle(context.Background(), event)
+		require.NoError(t, err)
+		assert.Contains(t, response.Response.Text, want, command)
+		assert.LessOrEqual(t, utf8.RuneCountInString(response.Response.Text), 1024, command)
+	}
+}

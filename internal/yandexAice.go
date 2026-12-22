@@ -113,6 +113,9 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 	if text, ok := helpCommands[event.Request.Command]; ok {
 		return text
 	}
+	if text, ok := formatProbeReplies[event.Request.Command]; ok {
+		return text
+	}
 
 	logger := LoggerFromContext(ctx)
 	nlu := event.Request.NLU
