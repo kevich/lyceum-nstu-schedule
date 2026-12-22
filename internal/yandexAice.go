@@ -450,12 +450,19 @@ func FormatScheduleResponse(ctx context.Context, schedule domain.Schedule, class
 	return FormatDayToAliceResponse(date, daySchedule)
 }
 
-// FormatDayToAliceResponse lists the lessons of a day. Cancelled lessons are listed
-// but neither counted nor used for the start and end times.
+// FormatDayToAliceResponse lists the lessons of a day. Cancelled lessons are neither counted
+// nor used for the start and end times. A cancelled lesson between two held ones stays in the
+// list, since it leaves a gap in the day; cancelled lessons before the first or after the last
+// held one are told in a sentence of their own next to the start or end time, so the list
+// starts and ends with lessons that take place.
+//
+// A cancelled lesson whose subject and teacher are put in as a replacement on another period of
+// the day was moved there: the replacement says where it came from, and the cancelled period is
+// left out, or told as "нет урока" when it falls between held lessons.
 //
 // alice.yandex.ru shows the reply as one paragraph, dropping every line break, so each line
 // ends with punctuation and the lessons are numbered: the text stays readable when flattened
-// and the voice pauses between lessons.
+// and the voice pauses between lessons. Lessons keep their number in the timetable.
 func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (string, error) {
 	dateText, err := FormatDate(day)
 	if err != nil {
@@ -486,17 +493,122 @@ func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (strin
 	lines := make([]string, 0, len(slots)+2)
 	if activeCount == 0 {
 		lines = append(lines, fmt.Sprintf("%s все уроки отменены.", dateText))
-	} else {
-		lines = append(lines, fmt.Sprintf("%s будет %s, начало в %s.", dateText,
-			LessonsFormatter().Sprintf("%d уроков", activeCount), slots[firstActive][0].TimeRange[0]))
+		for i, lessons := range slots {
+			lines = append(lines, fmt.Sprintf("%d. %s.", slotNumber(slots, i), formatSlot(lessons)))
+		}
+		return strings.Join(lines, "\n"), nil
 	}
-	for i, lessons := range slots {
-		lines = append(lines, fmt.Sprintf("%d. %s.", i+1, formatSlot(lessons)))
+
+	movedFrom := findMovedLessons(slots)
+	movedAway := make(map[int]bool, len(movedFrom))
+	for _, source := range movedFrom {
+		movedAway[source] = true
 	}
-	if activeCount > 0 {
-		lines = append(lines, fmt.Sprintf("Уроки закончатся в %s.", slots[lastActive][0].TimeRange[1]))
+
+	lines = append(lines, fmt.Sprintf("%s будет %s, начало в %s.", dateText,
+		LessonsFormatter().Sprintf("%d уроков", activeCount), slots[firstActive][0].TimeRange[0]))
+	for i := 0; i < firstActive; i++ {
+		if !movedAway[i] {
+			lines = append(lines, cancelledSlotLine(slots, i))
+		}
+	}
+	for i := firstActive; i <= lastActive; i++ {
+		text := formatSlot(slots[i])
+		if movedAway[i] {
+			text = "Нет урока"
+		} else if source, ok := movedFrom[i]; ok {
+			// "перенесли" has no gender, so it agrees with any subject.
+			text += " — перенесли " + fromLesson(slotNumber(slots, source))
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s.", slotNumber(slots, i), text))
+	}
+	lines = append(lines, fmt.Sprintf("Уроки закончатся в %s.", slots[lastActive][0].TimeRange[1]))
+	for i := lastActive + 1; i < len(slots); i++ {
+		if !movedAway[i] {
+			lines = append(lines, cancelledSlotLine(slots, i))
+		}
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// findMovedLessons maps each period that received a moved lesson to the period it was moved
+// from. NIKA has no notion of a move: it cancels the lesson on one period and puts the same
+// subject with the same teacher as a replacement on another. Each cancelled period pairs with
+// at most one replacement, in order, so a moved double lesson (1, 2 → 3, 4) pairs as 1→3, 2→4.
+func findMovedLessons(slots domain.DaySchedule) map[int]int {
+	movedFrom := make(map[int]int)
+	for source, cancelled := range slots {
+		if !allLessons(cancelled, func(l domain.Lesson) bool { return l.IsCancelled }) {
+			continue
+		}
+		for target, replaced := range slots {
+			if _, taken := movedFrom[target]; taken || !sameLessons(cancelled, replaced) ||
+				!allLessons(replaced, func(l domain.Lesson) bool { return l.IsReplaced && !l.IsCancelled }) {
+				continue
+			}
+			movedFrom[target] = source
+			break
+		}
+	}
+	return movedFrom
+}
+
+func allLessons(lessons []domain.Lesson, test func(domain.Lesson) bool) bool {
+	for _, lesson := range lessons {
+		if !test(lesson) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameLessons reports whether two periods have the same subjects and teachers, group by group.
+func sameLessons(a, b []domain.Lesson) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Teacher != b[i].Teacher {
+			return false
+		}
+	}
+	return true
+}
+
+// fromLesson gives "с 1-го урока", or "со 2-го урока", which is read "со второго".
+func fromLesson(number int) string {
+	preposition := "с"
+	if number == 2 {
+		preposition = "со"
+	}
+	return fmt.Sprintf("%s %d-го урока", preposition, number)
+}
+
+// slotNumber is the lesson number of a period in the timetable, or its place in the day
+// when the number is unknown.
+func slotNumber(slots domain.DaySchedule, i int) int {
+	if number := slots[i][0].Number; number > 0 {
+		return number
+	}
+	return i + 1
+}
+
+// cancelledSlotLine tells of a cancelled period outside the list: "1-й урок отменён: Алгебра."
+func cancelledSlotLine(slots domain.DaySchedule, i int) string {
+	lessons := slots[i]
+	name := lessonName(lessons[0])
+	if len(lessons) > 1 {
+		if sameLessonForAllGroups(lessons) {
+			name += ", все группы"
+		} else {
+			names := make([]string, len(lessons))
+			for j, lesson := range lessons {
+				names[j] = fmt.Sprintf("%d группа: %s", j+1, lessonName(lesson))
+			}
+			name = strings.Join(names, "; ")
+		}
+	}
+	return fmt.Sprintf("%d-й урок отменён: %s.", slotNumber(slots, i), name)
 }
 
 // formatSlot names the lesson of one period; groups with the same lesson are named once.
@@ -536,7 +648,8 @@ func lessonName(lesson domain.Lesson) string {
 
 func withCancellation(text string, cancelled bool) string {
 	if cancelled {
-		return text + " — отменён"
+		// "урок отменён" agrees with any subject: "Алгебра — отменён" does not.
+		return text + " — урок отменён"
 	}
 	return text
 }

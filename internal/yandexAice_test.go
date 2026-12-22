@@ -417,8 +417,8 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 			},
 			expected: "17 января будет один урок, начало в 08:30.\n" +
 				"1. Математика.\n" +
-				"2. Физика — отменён.\n" +
-				"Уроки закончатся в 09:15.",
+				"Уроки закончатся в 09:15.\n" +
+				"2-й урок отменён: Физика.",
 		},
 		{
 			name: "lesson with empty name",
@@ -490,7 +490,7 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 				},
 			},
 			expected: "21 января все уроки отменены.\n" +
-				"1. нет урока — отменён.",
+				"1. нет урока — урок отменён.",
 		},
 		{
 			name: "multiple groups with cancelled lesson",
@@ -502,7 +502,7 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 				},
 			},
 			expected: "22 января будет один урок, начало в 08:30.\n" +
-				"1. 1 группа: Английский язык — отменён; 2 группа: Немецкий язык.\n" +
+				"1. 1 группа: Английский язык — урок отменён; 2 группа: Немецкий язык.\n" +
 				"Уроки закончатся в 09:15.",
 		},
 		{
@@ -521,8 +521,8 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 			},
 			expected: "24 января будет один урок, начало в 08:30.\n" +
 				"1. Труд(технология), все группы.\n" +
-				"2. Физкультура, все группы — отменён.\n" +
-				"Уроки закончатся в 09:15.",
+				"Уроки закончатся в 09:15.\n" +
+				"2-й урок отменён: Физкультура, все группы.",
 		},
 		{
 			name: "cancelled lessons are excluded from start and end times",
@@ -539,9 +539,93 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 				},
 			},
 			expected: "23 января будет один урок, начало в 09:25.\n" +
-				"1. Математика — отменён.\n" +
+				"1-й урок отменён: Математика.\n" +
 				"2. Физика.\n" +
-				"3. История — отменён.\n" +
+				"Уроки закончатся в 10:10.\n" +
+				"3-й урок отменён: История.",
+		},
+		{
+			name: "a cancelled lesson between held ones stays in the list",
+			day:  "24.12.2026",
+			daySchedule: domain.DaySchedule{
+				{{Number: 1, TimeRange: [2]string{"8:15", "9:00"}, Name: "Алгебра", IsCancelled: true}},
+				{{Number: 2, TimeRange: [2]string{"9:10", "9:55"}, Name: "История"}},
+				{{Number: 3, TimeRange: [2]string{"10:05", "10:50"}, Name: "Физика"}},
+				{{Number: 7, TimeRange: [2]string{"14:00", "14:45"}, Name: "Разговор о важном", IsCancelled: true}},
+				{{Number: 8, TimeRange: [2]string{"14:50", "15:35"}, Name: "Консультация"}},
+			},
+			expected: "24 декабря будет три урока, начало в 9:10.\n" +
+				"1-й урок отменён: Алгебра.\n" +
+				"2. История.\n" +
+				"3. Физика.\n" +
+				"7. Разговор о важном — урок отменён.\n" +
+				"8. Консультация.\n" +
+				"Уроки закончатся в 15:35.",
+		},
+		{
+			name: "moved lessons say where they came from",
+			day:  "24.12.2026",
+			daySchedule: domain.DaySchedule{
+				{{Number: 1, TimeRange: [2]string{"8:15", "9:00"}, Name: "Алгебра", Teacher: "Гмерина Л.С.", IsCancelled: true}},
+				{{Number: 2, TimeRange: [2]string{"9:10", "9:55"}, Name: "История", Teacher: "Соболева К.В.", IsReplaced: true}},
+				{{Number: 3, TimeRange: [2]string{"10:15", "11:00"}, Name: "Физика", Teacher: "Зайцева О.", IsReplaced: true}},
+				{{Number: 4, TimeRange: [2]string{"11:15", "12:00"}, Name: "Физкультура", Teacher: "Прядухин Д.С."}},
+				{{Number: 5, TimeRange: [2]string{"12:10", "12:55"}, Name: "Алгебра", Teacher: "Гмерина Л.С.", IsReplaced: true}},
+				{{Number: 6, TimeRange: [2]string{"13:05", "13:50"}, Name: "Разговор о важном", Teacher: "Гмерина Л.С.", IsReplaced: true}},
+				{{Number: 7, TimeRange: [2]string{"14:00", "14:40"}, Name: "Разговор о важном", Teacher: "Гмерина Л.С.", IsCancelled: true}},
+				{{Number: 8, TimeRange: [2]string{"14:55", "15:35"}, Name: "Консультация", Teacher: "Михайлова В.А."}},
+			},
+			expected: "24 декабря будет 6 уроков, начало в 9:10.\n" +
+				"2. История.\n" +
+				"3. Физика.\n" +
+				"4. Физкультура.\n" +
+				"5. Алгебра — перенесли с 1-го урока.\n" +
+				"6. Разговор о важном — перенесли с 7-го урока.\n" +
+				"7. Нет урока.\n" +
+				"8. Консультация.\n" +
+				"Уроки закончатся в 15:35.",
+		},
+		{
+			name: "a moved double lesson pairs period by period",
+			day:  "22.12.2026",
+			daySchedule: domain.DaySchedule{
+				{{Number: 1, TimeRange: [2]string{"8:15", "9:00"}, Name: "Физика", Teacher: "Перфилов М.В.", IsCancelled: true}},
+				{{Number: 2, TimeRange: [2]string{"9:10", "9:55"}, Name: "Физика", Teacher: "Перфилов М.В.", IsCancelled: true}},
+				{{Number: 3, TimeRange: [2]string{"10:15", "11:00"}, Name: "Физика", Teacher: "Перфилов М.В.", IsReplaced: true}},
+				{{Number: 4, TimeRange: [2]string{"11:15", "12:00"}, Name: "Физика", Teacher: "Перфилов М.В.", IsReplaced: true}},
+			},
+			expected: "22 декабря будет два урока, начало в 10:15.\n" +
+				"3. Физика — перенесли с 1-го урока.\n" +
+				"4. Физика — перенесли со 2-го урока.\n" +
+				"Уроки закончатся в 12:00.",
+		},
+		{
+			name: "a lesson is not moved to a regular one or to another teacher's",
+			day:  "23.12.2026",
+			daySchedule: domain.DaySchedule{
+				{{Number: 1, TimeRange: [2]string{"8:15", "9:00"}, Name: "Алгебра", Teacher: "Гмерина Л.С.", IsCancelled: true}},
+				{{Number: 2, TimeRange: [2]string{"9:10", "9:55"}, Name: "Алгебра", Teacher: "Гмерина Л.С."}},
+				{{Number: 3, TimeRange: [2]string{"10:15", "11:00"}, Name: "Алгебра", Teacher: "Маркова Н.Г.", IsReplaced: true}},
+			},
+			expected: "23 декабря будет два урока, начало в 9:10.\n" +
+				"1-й урок отменён: Алгебра.\n" +
+				"2. Алгебра.\n" +
+				"3. Алгебра.\n" +
+				"Уроки закончатся в 11:00.",
+		},
+		{
+			name: "cancelled groups before the first lesson are named",
+			day:  "26.01.2024",
+			daySchedule: domain.DaySchedule{
+				{
+					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Английский язык", IsCancelled: true},
+					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Немецкий язык", IsCancelled: true},
+				},
+				{{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физика"}},
+			},
+			expected: "26 января будет один урок, начало в 09:25.\n" +
+				"1-й урок отменён: 1 группа: Английский язык; 2 группа: Немецкий язык.\n" +
+				"2. Физика.\n" +
 				"Уроки закончатся в 10:10.",
 		},
 		{
@@ -557,7 +641,7 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 			expected:    "25 января уроков нет.",
 		},
 		{
-			name: "empty lesson slots are skipped",
+			name: "empty lesson slots are skipped and lessons keep their numbers",
 			day:  "26.01.2024",
 			daySchedule: domain.DaySchedule{
 				{},
@@ -566,7 +650,7 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 				},
 			},
 			expected: "26 января будет один урок, начало в 09:25.\n" +
-				"1. Физика.\n" +
+				"2. Физика.\n" +
 				"Уроки закончатся в 10:10.",
 		},
 	}

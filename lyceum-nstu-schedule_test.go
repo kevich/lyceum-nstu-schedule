@@ -202,7 +202,7 @@ func TestFetchDataAndReturnAliceResponseWithCancellation(t *testing.T) {
 	result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
 	require.NoError(t, err)
 
-	assert.Contains(t, result, "Математика — отменён", "Should indicate cancelled lesson")
+	assert.Contains(t, result, "1-й урок отменён: Математика", "Should indicate cancelled lesson")
 	assert.Contains(t, result, "начало в 09:25", "Cancelled first lesson should not set the start time")
 	assert.Contains(t, result, "Математика", "Should show original subject name")
 }

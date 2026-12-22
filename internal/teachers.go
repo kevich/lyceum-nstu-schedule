@@ -111,7 +111,12 @@ func formatTeacherLesson(lesson teacherLesson) string {
 	if lesson.TimeRange[0] != "" {
 		text += " в " + lesson.TimeRange[0]
 	}
-	return withCancellation(text+" — "+strings.Join(parts, ", "), lesson.IsCancelled) + "."
+	text += " — " + strings.Join(parts, ", ")
+	if lesson.IsCancelled {
+		// The line starts with "3-й урок", so "отменён" agrees with it.
+		text += " — отменён"
+	}
+	return text + "."
 }
 
 // teacherDay collects the lessons the teacher gives on a date across all classes. A lesson
