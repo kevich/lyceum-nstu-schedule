@@ -380,10 +380,9 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Математика"},
 				},
 			},
-			expected: "15 января будет один урок\n" +
-				"Уроки начинаются в 08:30\n" +
-				"Математика\n" +
-				"Уроки закончатся в 09:15\n",
+			expected: "15 января будет один урок, начало в 08:30.\n" +
+				"1. Математика.\n" +
+				"Уроки закончатся в 09:15.",
 		},
 		{
 			name: "multiple lessons",
@@ -399,12 +398,11 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 3, TimeRange: [2]string{"10:20", "11:05"}, Name: "Русский язык"},
 				},
 			},
-			expected: "16 января будет три урока\n" +
-				"Уроки начинаются в 08:30\n" +
-				"Математика\n" +
-				"Физика\n" +
-				"Русский язык\n" +
-				"Уроки закончатся в 11:05\n",
+			expected: "16 января будет три урока, начало в 08:30.\n" +
+				"1. Математика.\n" +
+				"2. Физика.\n" +
+				"3. Русский язык.\n" +
+				"Уроки закончатся в 11:05.",
 		},
 		{
 			name: "lesson with cancelled flag",
@@ -417,11 +415,10 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физика", IsCancelled: true},
 				},
 			},
-			expected: "17 января будет один урок\n" +
-				"Уроки начинаются в 08:30\n" +
-				"Математика\n" +
-				"Физика - отменен\n" +
-				"Уроки закончатся в 09:15\n",
+			expected: "17 января будет один урок, начало в 08:30.\n" +
+				"1. Математика.\n" +
+				"2. Физика — отменён.\n" +
+				"Уроки закончатся в 09:15.",
 		},
 		{
 			name: "lesson with empty name",
@@ -434,11 +431,10 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: ""},
 				},
 			},
-			expected: "18 января будет два урока\n" +
-				"Уроки начинаются в 08:30\n" +
-				"Математика\n" +
-				"нет урока\n" +
-				"Уроки закончатся в 10:10\n",
+			expected: "18 января будет два урока, начало в 08:30.\n" +
+				"1. Математика.\n" +
+				"2. нет урока.\n" +
+				"Уроки закончатся в 10:10.",
 		},
 		{
 			name: "lesson with multiple groups",
@@ -452,12 +448,10 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Информатика"},
 				},
 			},
-			expected: "19 января будет два урока\n" +
-				"Уроки начинаются в 08:30\n" +
-				"1 группа - Английский язык\n" +
-				"2 группа - Немецкий язык\n" +
-				"Информатика\n" +
-				"Уроки закончатся в 10:10\n",
+			expected: "19 января будет два урока, начало в 08:30.\n" +
+				"1. 1 группа: Английский язык; 2 группа: Немецкий язык.\n" +
+				"2. Информатика.\n" +
+				"Уроки закончатся в 10:10.",
 		},
 		{
 			name: "five lessons",
@@ -479,14 +473,13 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 5, TimeRange: [2]string{"12:20", "13:05"}, Name: "Литература"},
 				},
 			},
-			expected: "20 января будет 5 уроков\n" +
-				"Уроки начинаются в 08:30\n" +
-				"Математика\n" +
-				"Физика\n" +
-				"Русский язык\n" +
-				"История\n" +
-				"Литература\n" +
-				"Уроки закончатся в 13:05\n",
+			expected: "20 января будет 5 уроков, начало в 08:30.\n" +
+				"1. Математика.\n" +
+				"2. Физика.\n" +
+				"3. Русский язык.\n" +
+				"4. История.\n" +
+				"5. Литература.\n" +
+				"Уроки закончатся в 13:05.",
 		},
 		{
 			name: "all lessons cancelled",
@@ -496,8 +489,8 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "", IsCancelled: true},
 				},
 			},
-			expected: "21 января все уроки отменены\n" +
-				"нет урока - отменен\n",
+			expected: "21 января все уроки отменены.\n" +
+				"1. нет урока — отменён.",
 		},
 		{
 			name: "multiple groups with cancelled lesson",
@@ -508,11 +501,28 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Немецкий язык"},
 				},
 			},
-			expected: "22 января будет один урок\n" +
-				"Уроки начинаются в 08:30\n" +
-				"1 группа - Английский язык - отменен\n" +
-				"2 группа - Немецкий язык\n" +
-				"Уроки закончатся в 09:15\n",
+			expected: "22 января будет один урок, начало в 08:30.\n" +
+				"1. 1 группа: Английский язык — отменён; 2 группа: Немецкий язык.\n" +
+				"Уроки закончатся в 09:15.",
+		},
+		{
+			name: "groups with the same lesson are named once",
+			day:  "24.01.2024",
+			daySchedule: domain.DaySchedule{
+				{
+					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Труд(технология)"},
+					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Труд(технология)"},
+					{Number: 1, TimeRange: [2]string{"08:30", "09:15"}, Name: "Труд(технология)"},
+				},
+				{
+					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физкультура", IsCancelled: true},
+					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физкультура", IsCancelled: true},
+				},
+			},
+			expected: "24 января будет один урок, начало в 08:30.\n" +
+				"1. Труд(технология), все группы.\n" +
+				"2. Физкультура, все группы — отменён.\n" +
+				"Уроки закончатся в 09:15.",
 		},
 		{
 			name: "cancelled lessons are excluded from start and end times",
@@ -528,24 +538,23 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 3, TimeRange: [2]string{"10:20", "11:05"}, Name: "История", IsCancelled: true},
 				},
 			},
-			expected: "23 января будет один урок\n" +
-				"Уроки начинаются в 09:25\n" +
-				"Математика - отменен\n" +
-				"Физика\n" +
-				"История - отменен\n" +
-				"Уроки закончатся в 10:10\n",
+			expected: "23 января будет один урок, начало в 09:25.\n" +
+				"1. Математика — отменён.\n" +
+				"2. Физика.\n" +
+				"3. История — отменён.\n" +
+				"Уроки закончатся в 10:10.",
 		},
 		{
 			name:        "no lessons",
 			day:         "25.01.2024",
 			daySchedule: domain.DaySchedule{},
-			expected:    "25 января уроков нет\n",
+			expected:    "25 января уроков нет.",
 		},
 		{
 			name:        "nil schedule",
 			day:         "25.01.2024",
 			daySchedule: nil,
-			expected:    "25 января уроков нет\n",
+			expected:    "25 января уроков нет.",
 		},
 		{
 			name: "empty lesson slots are skipped",
@@ -556,10 +565,9 @@ func TestFormatDayToAliceResponse(t *testing.T) {
 					{Number: 2, TimeRange: [2]string{"09:25", "10:10"}, Name: "Физика"},
 				},
 			},
-			expected: "26 января будет один урок\n" +
-				"Уроки начинаются в 09:25\n" +
-				"Физика\n" +
-				"Уроки закончатся в 10:10\n",
+			expected: "26 января будет один урок, начало в 09:25.\n" +
+				"1. Физика.\n" +
+				"Уроки закончатся в 10:10.",
 		},
 	}
 
@@ -587,8 +595,8 @@ func TestFormatScheduleResponse(t *testing.T) {
 	tests := []struct {
 		name, class, date, expected string
 	}{
-		{"lessons", "7а", "05.01.2026", "5 января будет один урок\nУроки начинаются в 08:30\nМатематика\nУроки закончатся в 09:15\n"},
-		{"day off", "7а", "11.01.2026", "11 января уроков нет\n"},
+		{"lessons", "7а", "05.01.2026", "5 января будет один урок, начало в 08:30.\n1. Математика.\nУроки закончатся в 09:15."},
+		{"day off", "7а", "11.01.2026", "11 января уроков нет."},
 		{"unknown class", "12я", "05.01.2026", "Я не нашла класс 12я в расписании лицея. Назовите номер и букву класса, например: пятый А."},
 		{"date not published", "7а", "20.01.2026", "Расписания на 20 января пока нет."},
 	}
@@ -632,15 +640,4 @@ func TestReplyTextsFitAliceLimit(t *testing.T) {
 func TestHelpRepliesDiffer(t *testing.T) {
 	assert.NotEqual(t, domain.HelpText, domain.CapabilitiesText)
 	assert.Contains(t, domain.CapabilitiesText, "Новосибирского государственного технического университета")
-}
-
-func TestFormatProbeReplies(t *testing.T) {
-	for command, want := range map[string]string{"формат 1": "\n\n", "формат два": "  \n", "формат 3": "\n2. Алгебра."} {
-		event := readEvent(t, "../test/data/requests/help.json")
-		event.Request.Command = command
-		response, err := NewAliceHandler(nil).Handle(context.Background(), event)
-		require.NoError(t, err)
-		assert.Contains(t, response.Response.Text, want, command)
-		assert.LessOrEqual(t, utf8.RuneCountInString(response.Response.Text), 1024, command)
-	}
 }

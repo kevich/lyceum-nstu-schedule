@@ -74,7 +74,7 @@ func TestFetchDataAndReturnAliceResponse(t *testing.T) {
 			class:          "7а",
 			date:           "11.01.2026",
 			scheduleJSON:   scheduleJSONTemplate,
-			expectedOutput: "11 января уроков нет\n",
+			expectedOutput: "11 января уроков нет.",
 		},
 		{
 			name:           "unknown class",
@@ -95,13 +95,11 @@ func TestFetchDataAndReturnAliceResponse(t *testing.T) {
 			class:        "7а",
 			date:         "05.01.2026",
 			scheduleJSON: scheduleJSONTemplate,
-			expectedOutput: `5 января будет три урока
-Уроки начинаются в 08:30
-Математика
-Русский язык
-Физика
-Уроки закончатся в 11:05
-`,
+			expectedOutput: `5 января будет три урока, начало в 08:30.
+1. Математика.
+2. Русский язык.
+3. Физика.
+Уроки закончатся в 11:05.`,
 		},
 	}
 
@@ -203,8 +201,8 @@ func TestFetchDataAndReturnAliceResponseWithCancellation(t *testing.T) {
 	result, err := fetchDataAndReturnAliceResponseWithClient(context.Background(), "7а", "05.01.2026", apiClient)
 	require.NoError(t, err)
 
-	assert.Contains(t, result, "Математика - отменен", "Should indicate cancelled lesson")
-	assert.Contains(t, result, "Уроки начинаются в 09:25", "Cancelled first lesson should not set the start time")
+	assert.Contains(t, result, "Математика — отменён", "Should indicate cancelled lesson")
+	assert.Contains(t, result, "начало в 09:25", "Cancelled first lesson should not set the start time")
 	assert.Contains(t, result, "Математика", "Should show original subject name")
 }
 

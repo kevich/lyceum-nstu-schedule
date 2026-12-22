@@ -113,9 +113,6 @@ func (h *AliceHandler) replyText(ctx context.Context, event domain.Event) string
 	if text, ok := helpCommands[event.Request.Command]; ok {
 		return text
 	}
-	if text, ok := formatProbeReplies[event.Request.Command]; ok {
-		return text
-	}
 
 	logger := LoggerFromContext(ctx)
 	nlu := event.Request.NLU
@@ -432,6 +429,10 @@ func FormatScheduleResponse(ctx context.Context, schedule domain.Schedule, class
 
 // FormatDayToAliceResponse lists the lessons of a day. Cancelled lessons are listed
 // but neither counted nor used for the start and end times.
+//
+// alice.yandex.ru shows the reply as one paragraph, dropping every line break, so each line
+// ends with punctuation and the lessons are numbered: the text stays readable when flattened
+// and the voice pauses between lessons.
 func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (string, error) {
 	dateText, err := FormatDate(day)
 	if err != nil {
@@ -445,7 +446,7 @@ func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (strin
 		}
 	}
 	if len(slots) == 0 {
-		return fmt.Sprintf("%s уроков нет\n", dateText), nil
+		return fmt.Sprintf("%s уроков нет.", dateText), nil
 	}
 
 	firstActive, lastActive, activeCount := -1, -1, 0
@@ -459,33 +460,60 @@ func FormatDayToAliceResponse(day string, daySchedule domain.DaySchedule) (strin
 		}
 	}
 
-	var b strings.Builder
+	lines := make([]string, 0, len(slots)+2)
 	if activeCount == 0 {
-		fmt.Fprintf(&b, "%s все уроки отменены\n", dateText)
+		lines = append(lines, fmt.Sprintf("%s все уроки отменены.", dateText))
 	} else {
-		fmt.Fprintf(&b, "%s будет %s\n", dateText, LessonsFormatter().Sprintf("%d уроков", activeCount))
-		fmt.Fprintf(&b, "Уроки начинаются в %s\n", slots[firstActive][0].TimeRange[0])
+		lines = append(lines, fmt.Sprintf("%s будет %s, начало в %s.", dateText,
+			LessonsFormatter().Sprintf("%d уроков", activeCount), slots[firstActive][0].TimeRange[0]))
 	}
+	for i, lessons := range slots {
+		lines = append(lines, fmt.Sprintf("%d. %s.", i+1, formatSlot(lessons)))
+	}
+	if activeCount > 0 {
+		lines = append(lines, fmt.Sprintf("Уроки закончатся в %s.", slots[lastActive][0].TimeRange[1]))
+	}
+	return strings.Join(lines, "\n"), nil
+}
 
-	for _, lessons := range slots {
-		for index, lesson := range lessons {
-			name := lesson.Name
-			if name == "" {
-				name = "нет урока"
-			}
-			if lesson.IsCancelled {
-				name += " - отменен"
-			}
-			if len(lessons) > 1 {
-				fmt.Fprintf(&b, "%d группа - %s\n", index+1, name)
-			} else {
-				fmt.Fprintf(&b, "%s\n", name)
-			}
+// formatSlot names the lesson of one period; groups with the same lesson are named once.
+func formatSlot(lessons []domain.Lesson) string {
+	if len(lessons) == 1 {
+		return formatLesson(lessons[0])
+	}
+	if sameLessonForAllGroups(lessons) {
+		return withCancellation(lessonName(lessons[0])+", все группы", lessons[0].IsCancelled)
+	}
+	groups := make([]string, len(lessons))
+	for i, lesson := range lessons {
+		groups[i] = fmt.Sprintf("%d группа: %s", i+1, formatLesson(lesson))
+	}
+	return strings.Join(groups, "; ")
+}
+
+func sameLessonForAllGroups(lessons []domain.Lesson) bool {
+	for _, lesson := range lessons[1:] {
+		if lesson.Name != lessons[0].Name || lesson.IsCancelled != lessons[0].IsCancelled {
+			return false
 		}
 	}
+	return true
+}
 
-	if activeCount > 0 {
-		fmt.Fprintf(&b, "Уроки закончатся в %s\n", slots[lastActive][0].TimeRange[1])
+func formatLesson(lesson domain.Lesson) string {
+	return withCancellation(lessonName(lesson), lesson.IsCancelled)
+}
+
+func lessonName(lesson domain.Lesson) string {
+	if lesson.Name == "" {
+		return "нет урока"
 	}
-	return b.String(), nil
+	return lesson.Name
+}
+
+func withCancellation(text string, cancelled bool) string {
+	if cancelled {
+		return text + " — отменён"
+	}
+	return text
 }
